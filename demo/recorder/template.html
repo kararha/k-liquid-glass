@@ -1127,8 +1127,12 @@
         opacity: 0;
         transition: opacity 0.62s ease;
       }
+      #timeline{display:flex;align-items:center;gap:14px;font-size:14px;margin:15px 0;color:#515156}
+      #timeline output{font-variant-numeric:tabular-nums;min-width:3.1em;text-align:right}
+      #timeline input{flex:1}
       #liveScene.work:before {
-        opacity: 1;
+        transition:none;
+        opacity: var(--day,0);
         background: radial-gradient(ellipse at 50% 48%, #b9babf, #94989f);
       }
       .below {
@@ -1153,7 +1157,7 @@
         font-weight: 500;
         letter-spacing: -0.1px;
       }
-      #uiAside input[type='text'] {
+      #uiAside select, #uiAside input[type='text'] {
         display: block;
         border: 1px solid var(--line);
         background: #fff;
@@ -1429,7 +1433,7 @@
       <div class="groups" aria-label="Filter library">
         <a href="#library">All</a><a href="#components">Components</a
         ><a href="#text-animations">Text Animations</a><a href="#animations">Animations</a
-        ><a href="#materials">Materials</a>
+        ><a href="#transitions">Transitions</a><a href="#scroll-animations">Scroll Animations</a><a href="#materials">Materials</a>
       </div>
       <div id="cards"></div>
       <div id="noMatches" hidden>
@@ -1487,6 +1491,7 @@
                 ><button>Iris</button>
               </div>
             </div>
+            <label id="timeline" hidden>Progress <input id="scrub" type="range" min="0" max="1000" value="0"><output id="percent">0%</output></label>
             <p id="widgetHelp"></p>
           </div>
           <div id="visual">
@@ -1661,7 +1666,7 @@
     </main>
     <footer>
       <div class="wrap row">
-        <span>K Liquid Glass Studio &nbsp; 0.6</span><span id="notice">WebGL 2</span
+        <span>K Liquid Glass Studio &nbsp; 0.7</span><span id="notice">WebGL 2</span
         ><span id="footnote">Built by Karar Haider</span>
       </div>
     </footer>

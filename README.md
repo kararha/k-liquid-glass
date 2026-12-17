@@ -2,7 +2,7 @@
 
 An open-source glass component library and offline design studio for websites and motion graphics. Pick an effect, change its labels and material, then copy the configured source or an AI prompt.
 
-**0.6 alpha** · [دليل الاستخدام بالعربي](GUIDE.ar.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [MIT license](LICENSE)
+**0.7 alpha** · [دليل الاستخدام بالعربي](GUIDE.ar.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [MIT license](LICENSE)
 
 The renderer bends an image, video frame or canvas that you supply. Use the same material with pointer input on the web or drive it from a frame number in a motion project. The recorder demo shows how a nested lens can bend the background while the timer stays sharp.
 
@@ -20,12 +20,14 @@ Open **`dist/Studio.html`** to browse the library. You can move this single file
 
 ## Library
 
-The gallery has 24 entries. The 22 interactive exports include Glass Recorder and 21 controls and effects. The two material studies export individual poses.
+The gallery has 34 entries. The 32 interactive exports include Glass Recorder and 31 controls and effects. The two material studies export individual poses.
 
 | Category | Available in Studio |
 | --- | --- |
 | Components | Glass Toggle, Navbar, Button, Toast, Recorder, Slider, Search, Select, Checkbox, Dialog, Accordion, Card, Input, Tooltip, Progress and Pagination |
-| Text Animations | Crystal Reveal, Prism Type and Word Shift |
+| Text Animations | Crystal Reveal, Prism Type, Word Shift, Glass Sweep, Liquid Morph, Glass Text and Light Scan |
+| Transitions | Glass Iris, Liquid Wipe and Prism Fold |
+| Scroll Animations | Depth Stack, Focus Scroll and Glass Rail |
 | Animations | Glass Orbit, Liquid Ripple and Glass Loader |
 | Materials | Optical Lens and Glass Panel |
 
@@ -75,6 +77,29 @@ You can also import `createGlassUI` and `glassCatalog` directly from [src/contro
 The controls own their DOM in a shadow root. Use callbacks for forms and application state. A typed input value remains local to Glass Input. The Search preview updates the exported initial query, so review it before sharing. The JavaScript handle supports `update`, `replay` and `dispose`. The React ref offers `replay()` and, on notifications, tooltips and dialogs, `show()` and `dismiss()`. Set a toast timeout in milliseconds, or use zero for manual dismissal. Text effects respect reduced motion. Crystal Reveal preserves connected Arabic words.
 
 Web controls use CSS backdrop blur, moving highlights and a rounded SVG displacement map where the browser supports it. The fallback keeps the CSS material. The WebGL2 renderer below works on supplied textures for the recorder and the material studies. The Studio monogram stays outside component exports.
+
+### Control the lens and timeline
+
+The toggle uses a damped spring and carries velocity into a reversal. The WebGL2 lens samples a procedural switch track. The icons and labels remain in the DOM. Disable **WebGL lens** (`gpu: false`) for CSS with SVG displacement where supported. The fallback also activates when WebGL2 is unavailable. The switch reports the day mix through `onProgress` for a synchronised background.
+
+Choose **Text Animations**, **Transitions** or **Scroll Animations**. Drag **Progress** to hold a pose and press **Replay** to resume from the start. The JavaScript handle and React ref accept `seek(progress)` with a fraction from 0 to 1. The recorder has a separate frame-based API. Duration and stagger use milliseconds. Word Shift and Liquid Morph use duration per phrase and accept both `,` and `،`. Crystal Reveal keeps connected Arabic words together. Choose Reverse to change the order or sweep direction. The system reduced-motion preference stops autoplay.
+
+### Use live scenes
+
+Open **Transitions** or **Scroll Animations** and copy the configured file. In JavaScript or on a React ref, `setContent(name, element)` moves an existing DOM element into a named slot. Pass `null` to restore its sample. A transition has `from` and `to` slots. Scroll cards use `slide-0`, `slide-1` and so on, up to six, based on the items list.
+
+```js
+import mount from './liquid-wipe.js';
+
+const wipe = mount(document.querySelector('#stage'), { loop: false });
+wipe.setContent('from', document.querySelector('#intro'));
+wipe.setContent('to', document.querySelector('#outro'));
+wipe.seek(0.5);
+wipe.replay();
+// Call wipe.dispose() when removing the scene.
+```
+
+A scroll example follows its own scroll area. A mouse wheel, swipe or keyboard input interrupts a guided replay. To drive the effect from an external scroll container or animation timeline, pass its normalized progress to `seek`. Easing and duration affect the guided replay. Native scrolling follows the reader directly.
 
 ## Take Glass Recorder into another project
 
@@ -255,18 +280,19 @@ Positions use a top-left origin. Shape sizes are fractions of the viewport. Angl
 - `src/optics.js` uses the gradient of a deformed distance field and a superellipse profile to calculate a surface normal. It refracts the view ray and uses a Fresnel weight for reflections. The caustic approximation compares neighbouring rays along the bevel. The release response is a damped travelling wave. These approximations do not simulate full light transport or fluid flow.
 - `src/environment.js` draws an optional panorama of studio light cards and dark flags. Each layer can blend this texture with its own scene reflection. Changing the environment leaves the transmitted backdrop intact.
 - `src/motion.js` exposes an interactive spring and a pure frame sampler. Supply complete numeric keyframes with increasing times in seconds. The rendered result is seekable with a fixed source and settings. Cross-device pixel identity is untested.
-- `src/index.js` owns the WebGL2 context. Draw labels and interactive controls above the canvas to keep text sharp and accessible. The demo falls back to a translucent CSS shape when WebGL2 is missing. Only the WebGL path computes refraction.
+- `src/index.js` owns the WebGL2 context. Draw labels and interactive controls above the canvas to keep text sharp and accessible. The demo falls back to a translucent CSS shape when WebGL2 is missing. In the recorder, the WebGL path computes refraction.
 - `demo/` contains the Studio controls, component export templates and Lab. Procedural scenery lives in `src/`. No external UI library or borrowed artwork is bundled.
 
 ## Verification and boundaries
 
 Run `npm test` for numeric controls, springs, clock formatting, layering geometry and frame sampling. After building the demo, open `dist/Check.html` and `dist/StudioCheck.html` in a browser with WebGL2. The title reports the browser test result. The second suite checks optical controls, motion response, glyph visibility, layer toggles, seeking a moving canvas, and three-pass rendering.
 
-To verify all 21 web controls and effects, install Chrome and run the optional browser tests. The test bundles are created in a temporary folder. The React path extracts the component file from the prompt and compiles it locally. These checks do not send content to an AI service.
+To verify all 31 web controls and effects, install Chrome and run the optional browser tests. The test bundles are created in a temporary folder. The React path extracts the component file from the prompt and compiles it locally. These checks do not send content to an AI service.
 
 ```sh
 npm install --no-save --package-lock=false playwright esbuild react react-dom
 npm run test:library
+npm run test:effects
 ```
 
 For the separate recorder cross-project browser test, install Chrome and make Playwright available to Node, for example with `npm install --no-save --package-lock=false playwright`. Run `npm run test:transfer`. This creates temporary projects, installs the test dependencies with npm, builds both React apps and compares their actual glass and text buffers with Studio in headless Chrome. The prompt test reads the component from its fenced code block without sending it to an external service. The suite also exercises the JavaScript and offline HTML routes. It prints the temporary directory so you can inspect the results.

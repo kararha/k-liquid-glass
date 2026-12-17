@@ -1,38 +1,113 @@
+import { transitions, scrollEffects } from './scenes.js';
+import { typeEffects } from './type.js';
 import { mountControl } from './ui.js';
 
-function renderToggle({ box, $, o, icon, text, listen, send, animate }) {
+import { spring } from './motion.js';
+import { switchOptics } from './switch-optics.js';
+
+function renderToggle({ box, $, o, icon, text, listen, send, item, progress, signal }) {
   box.innerHTML =
-    '<button type="button" class="glass mode" role="switch"><span class="day"></span><span class="caption clip a"></span><span class="caption clip b"></span><span class="knob">' +
+    '<button type="button" class="glass mode" role="switch"><span class="day"></span><span class="caption clip a"></span><span class="caption clip b"></span><span class="knob" data-lens>' +
     icon('<path d="M11 2A8.6 8.6 0 0 1 2 15.4 10.2 10.2 0 1 0 11 2"/>') +
     icon('<circle cx="12" cy="7" r="5"/><path d="M3 22a9 9 0 0 1 18 0"/>') +
     '</span></button>';
   text('.a', o.offLabel);
   text('.b', o.onLabel);
-  const button = $('button');
+  const button = $('button'),
+    ball = $('.knob');
   button.setAttribute('aria-label', o.offLabel + ' / ' + o.onLabel);
-  let checked;
-  function setValue(v) {
-    checked = !!v;
-    button.setAttribute('aria-checked', String(checked));
+  const draw = o.gpu && !o.thumbnail && typeof ResizeObserver !== 'undefined' && item.shader(button, signal);
+  let goal = +!!o.value,
+    pos = goal,
+    v = 0,
+    start = goal,
+    initialV = 0,
+    origin,
+    frame;
+  const still = () => box.hasAttribute('data-still');
+  function paint() {
+    const day = Math.min(1, Math.max(0, pos)),
+      x = 3.58 - 7.16 * pos;
+    button.style.setProperty('--day', day);
+    ball.style.transform = 'translateX(' + -7.16 * pos + 'em)';
+    ball.style.setProperty('--glint', 45 + v * 5 + '%');
+    if (draw) draw(x, day, o, v);
+    progress(day);
   }
-  setValue(o.value);
+  function sample(fraction) {
+    const p = Math.min(1, Math.max(0, fraction));
+    // A soft pickup leaves the first and last velocities continuous on reversal.
+    const seconds = p * 0.84;
+    const t = seconds - 0.016 * Math.sin(Math.PI * Math.min(1, seconds / 0.405)) ** 2;
+    const damping = Math.min(0.9, Math.max(0.49, o.damping / 100));
+    [pos, v] = item.spring(start, initialV, goal, t, 8.95, damping);
+    if (seconds < 0.405) v *= 1 - ((0.016 * Math.PI) / 0.405) * Math.sin((2 * Math.PI * seconds) / 0.405);
+    if (p > 0.74) {
+      const a = (p - 0.74) / 0.26,
+        k = (1 - a) ** 2 * (1 + 2 * a);
+      v = v * k - ((pos - goal) * 6 * a * (1 - a)) / (0.84 * 0.26);
+      pos = goal + (pos - goal) * k;
+    }
+    paint();
+  }
+  function tick(now) {
+    const p = ((now - origin) * o.speed) / 840;
+    sample(p);
+    if (p < 1 && !signal.aborted) frame = requestAnimationFrame(tick);
+  }
+  function setValue(value) {
+    if (+!!value === goal) return;
+    cancelAnimationFrame(frame);
+    start = pos;
+    initialV = v;
+    goal = +!!value;
+    button.setAttribute('aria-checked', String(!!goal));
+    origin = performance.now();
+    if (still()) sample(1);
+    else frame = requestAnimationFrame(tick);
+  }
   function replay() {
-    setValue(!checked);
-    animate($('.knob'), [{ scale: 1 }, { scale: 1.12, offset: 0.4 }, { scale: 1 }]);
-    send(checked);
+    setValue(!goal);
+    send(!!goal);
   }
+  button.setAttribute('aria-checked', String(!!goal));
+  paint();
   listen(button, 'click', replay);
-  return { setValue, replay };
+  return {
+    setValue,
+    replay,
+    seek(p) {
+      cancelAnimationFrame(frame);
+      start = 1 - goal;
+      initialV = 0;
+      sample(p);
+    },
+    refresh(keys) {
+      if (still()) {
+        cancelAnimationFrame(frame);
+        sample(1);
+      } else if (keys.includes('speed') && pos !== goal) {
+        cancelAnimationFrame(frame);
+        start = pos;
+        initialV = v;
+        origin = performance.now();
+        frame = requestAnimationFrame(tick);
+      } else paint();
+    },
+    dispose() {
+      cancelAnimationFrame(frame);
+    },
+  };
 }
 
-function renderNav({ box, $, o, listen, send, animate }) {
+function renderNav({ box, $, o, listen, send, item, signal }) {
   const labels = String(o.items)
-    .split(',')
+    .split(/[,،]/)
     .map((v) => v.trim())
     .filter(Boolean)
     .slice(0, 6);
   if (!labels.length) labels.push('Home');
-  box.innerHTML = '<nav class="glass" aria-label="Sections"><span class="indicator"></span></nav>';
+  box.innerHTML = '<nav class="glass" aria-label="Sections"><span class="indicator" data-lens></span></nav>';
   const nav = $('nav'),
     pill = $('.indicator');
   nav.style.width = Math.min(29, labels.length * 7.45) + 'em';
@@ -69,9 +144,46 @@ function renderNav({ box, $, o, listen, send, animate }) {
     nav.append(link);
     return link;
   });
+  let frame,
+    pos,
+    velocity = 0;
+  const still = () => box.hasAttribute('data-still');
+  function place() {
+    pill.style.transform =
+      'translateX(' +
+      pos * 100 +
+      '%) scale(' +
+      (1 + Math.min(0.092, Math.abs(velocity) * 0.013)) +
+      ',' +
+      (1 - Math.min(0.08, Math.abs(velocity) * 0.011)) +
+      ')';
+    nav.style.setProperty('--at', ((pos + 0.5) / labels.length) * 100 + '%');
+  }
+  function settle() {
+    cancelAnimationFrame(frame);
+    pos = index;
+    velocity = 0;
+    place();
+  }
   function setValue(v) {
-    index = Math.min(labels.length - 1, Math.max(0, Math.round(+v) || 0));
-    pill.style.transform = 'translateX(' + index * 100 + '%)';
+    const next = Math.min(labels.length - 1, Math.max(0, Math.round(+v) || 0));
+    if (index === next) return;
+    index = next;
+    if (pos == null || still()) settle();
+    else {
+      cancelAnimationFrame(frame);
+      const from = pos,
+        speed = velocity,
+        origin = performance.now();
+      const tick = (now) => {
+        const t = Math.max(0, ((now - origin) * o.speed) / 1000);
+        if (t >= 0.64 || still()) return settle();
+        [pos, velocity] = item.spring(from, speed, index, t, 13.8, 0.77);
+        place();
+        if (!signal.aborted) frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
+    }
     links.forEach((link, i) => {
       if (i === index) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
@@ -79,11 +191,19 @@ function renderNav({ box, $, o, listen, send, animate }) {
   }
   function select(i) {
     setValue(i);
-    animate(pill, [{ scale: '1 1' }, { scale: '1.1 .93' }, { scale: '1 1' }]);
     send(i);
   }
   setValue(o.value);
-  return { setValue, replay: () => select((index + 1) % links.length) };
+  return {
+    setValue,
+    replay: () => select((index + 1) % links.length),
+    refresh() {
+      if (still()) settle();
+    },
+    dispose() {
+      cancelAnimationFrame(frame);
+    },
+  };
 }
 
 function renderButton({ box, $, o, text, send, animate, listen }) {
@@ -91,18 +211,37 @@ function renderButton({ box, $, o, text, send, animate, listen }) {
   const el = $('button');
   el.disabled = o.disabled;
   text('span', o.label);
+  let bounce;
+  function reset() {
+    el.style.removeProperty('--rx');
+    el.style.removeProperty('--ry');
+  }
+  listen(el, 'pointermove', (e) => {
+    if (o.disabled || box.hasAttribute('data-still')) return;
+    const r = box.getBoundingClientRect();
+    el.style.setProperty('--rx', (0.5 - (e.clientY - r.top) / r.height) * 9 + 'deg');
+    el.style.setProperty('--ry', ((e.clientX - r.left) / r.width - 0.5) * 9 + 'deg');
+  });
+  listen(el, 'pointerleave', reset);
+  listen(el, 'pointercancel', reset);
+  listen(el, 'pointerdown', () => bounce?.cancel());
   function replay() {
-    animate(
-      el,
-      [{ scale: '.93', filter: 'brightness(1.17)' }, { scale: '1.044', offset: 0.47 }, { scale: '1' }],
-      480,
-    );
+    if (o.disabled) return;
+    bounce?.cancel();
+    bounce = animate(el, [{ scale: '.967' }, { scale: '1.018', offset: 0.46 }, { scale: '1' }], 410, {
+      easing: 'ease-out',
+    });
   }
   listen(el, 'click', () => {
     replay();
     send(o.label, 'action');
   });
-  return { replay };
+  return {
+    replay,
+    refresh() {
+      if (box.hasAttribute('data-still')) reset();
+    },
+  };
 }
 
 function renderToast({ box, $, o, text, send, icon, listen, animate, signal }) {
@@ -205,7 +344,7 @@ function renderSelect({ box, $, o, listen, send, icon, animate }) {
     icon('<path d="m7 9 5-5 5 5M7 15l5 5 5-5"/>') +
     '</div>';
   const select = $('select');
-  for (const label of String(o.items).split(',')) select.add(new Option(label.trim()));
+  for (const label of String(o.items).split(/[,،]/)) select.add(new Option(label.trim()));
   function setValue(v) {
     select.selectedIndex = Math.max(0, Math.min(+v || 0, select.length - 1));
   }
@@ -318,98 +457,6 @@ function renderCard({ box, $, o, text, icon, animate, listen, send }) {
     send(o.label, 'action');
   });
   return { replay };
-}
-
-function renderReveal({ box, $, o, animate }) {
-  const heading = document.createElement('h2');
-  box.append(heading);
-  const label = String(o.label);
-  heading.setAttribute('aria-label', label);
-  heading.dir = 'auto';
-  const units = /[\u0600-\u08ff]/.test(label)
-    ? label.split(/(\s+)/)
-    : typeof Intl.Segmenter === 'function'
-      ? [...new Intl.Segmenter().segment(label)].map((s) => s.segment)
-      : Array.from(label);
-  const spans = units.map((char) => {
-    const span = document.createElement('span');
-    span.setAttribute('aria-hidden', 'true');
-    span.textContent = char;
-    heading.append(span);
-    return span;
-  });
-  function replay() {
-    spans.forEach((el, i) => {
-      el.getAnimations().forEach((a) => a.cancel());
-      animate(
-        el,
-        [
-          {
-            opacity: 0,
-            filter: 'blur(' + o.blur + 'px)',
-            transform: 'translateY(.55em)',
-            backgroundPosition: '0% 0',
-            offset: 0,
-          },
-          { opacity: 1, filter: 'blur(0)', transform: 'none', backgroundPosition: '100% 0', offset: 0.26 },
-          { opacity: 1, filter: 'blur(0)', transform: 'none', offset: 0.88 },
-          { opacity: o.loop ? 0 : 1 },
-        ],
-        3400,
-        { delay: Math.min(760, i * 44) / o.speed, fill: 'backwards', iterations: o.loop ? Infinity : 1 },
-      );
-    });
-  }
-  replay();
-  return { replay };
-}
-
-function renderPrism({ box, o, animate }) {
-  const h = document.createElement('h2');
-  h.dir = 'auto';
-  h.textContent = o.label;
-  box.append(h);
-  function replay() {
-    h.getAnimations().forEach((a) => a.cancel());
-    animate(h, [{ backgroundPosition: '105% 50%' }, { backgroundPosition: '0% 50%' }], 2800, {
-      iterations: o.loop ? Infinity : 1,
-      direction: 'alternate',
-      easing: 'ease-in-out',
-    });
-  }
-  replay();
-  return { replay };
-}
-
-function renderWords({ box, o, text, $, animate, signal }) {
-  box.innerHTML = '<p class="glass word"><span class="clip"></span></p>';
-  const words = String(o.items)
-    .split(',')
-    .map((w) => w.trim())
-    .filter(Boolean);
-  let timer;
-  function show(i) {
-    clearTimeout(timer);
-    const el = text('span', words[i] || '');
-    el.getAnimations().forEach((a) => a.cancel());
-    const again = words.length > 1 && (o.loop || i < words.length - 1);
-    animate(
-      el,
-      [
-        { opacity: 0, filter: 'blur(8px)', translate: '0 .48em' },
-        { opacity: 1, filter: 'blur(0)', translate: '0 0', offset: 0.25 },
-        { opacity: 1, offset: 0.8 },
-        { opacity: again ? 0 : 1, translate: again ? '0 -.43em' : '0 0' },
-      ],
-      1960,
-      { easing: 'ease-in-out' },
-    );
-    if (again && !box.hasAttribute('data-still'))
-      timer = setTimeout(() => show((i + 1) % words.length), 1960 / o.speed);
-  }
-  signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
-  show(0);
-  return { replay: () => show(0) };
 }
 
 function renderOrbit({ box, $, o, animate }) {
@@ -597,32 +644,44 @@ export const glassCatalog = [
       group: 'Components',
       scene: 'night',
       help: 'Tap the switch or press Space to move the light between two modes.',
-      defaults: { offLabel: 'Sleep', onLabel: 'Work', value: false, blur: 5, opacity: 8, highlights: 82 },
+      shader: switchOptics,
+      spring,
+      defaults: {
+        gpu: true,
+        damping: 55,
+        offLabel: 'Sleep',
+        onLabel: 'Work',
+        value: false,
+        blur: 5,
+        opacity: 8,
+        highlights: 82,
+      },
     },
     css: `
-.mode {--radius:5em; width:11.5em;height:4.1em;letter-spacing:-.035em;position:relative;overflow:visible;color:white;
-  background:linear-gradient(170deg,var(--face),transparent 60%),radial-gradient(ellipse at 70% 50%,#bd04ff 0%,#6011c6 32%,#272171c9 68%,#07164488);
-  box-shadow:0 .95em 1.5em -.65em #1032f089,0 -.7em 1.1em -.5em #9600ff47,inset -.24em .06em .39em #cf51ff82,inset .08em .02em .32em #a5b5ff59,inset 0 0 .62em #3855fb75;
-  transition:box-shadow var(--ease),transform var(--quick)}
-.mode:before{opacity:.46}
-.mode:active{transform:scale(.958)}
-.day{position:absolute;inset:0;z-index:-1;border-radius:inherit;opacity:0;transition:opacity var(--ease);
- background:linear-gradient(var(--face),transparent),linear-gradient(110deg,#ff9c02 2%,#ffd706 32%,#ffdc3b 55%,#bfb27e 98%);
- box-shadow:inset .15em .05em .26em #fffbc0,inset -.6em .03em .9em #ffffff9e}
-.mode[aria-checked=true] {box-shadow:0 2.5em 1.7em -.62em #22263859,0 .55em 1.3em -.24em #ffca36ab,0 -.5em .9em -.4em #fffdb699}
-.mode[aria-checked=true] .day{opacity:1}
+.mode{--radius:5em;width:11.5em;height:4.1em;overflow:visible;color:#fff;
+ background:radial-gradient(ellipse at 69% 48%,#a500ff 0%,#590bb8 32%,#202069e0 74%,#0f1648af);
+ box-shadow:0 .88em 1.35em -.56em rgb(29 57 249 / calc(.57 - var(--day)*.5)),0 -.62em 1.28em -.5em rgb(155 8 255 / calc(.32 - var(--day)*.3)),inset 0 0 .34em #bb90ffb0}
+.mode:before{opacity:.29}
+.day{position:absolute;inset:0;z-index:-1;border-radius:inherit;opacity:var(--day);
+ background:radial-gradient(ellipse at 29% 50%,#ffbf00 12%,#ffba03 31%,#c6b897 72%,#b0b0a8 92%);
+ box-shadow:inset 0 0 .42em #fffecd,0 2.6em 1.34em -.65em #171a303d,0 .89em 1em -.36em #ffe38bb0,0 -.58em .96em -.39em #fff2a67d}
 .knob{position:absolute;width:5.5em;height:5.5em;left:6.58em;top:-.7em;display:grid;place-items:center;
- border-radius:100%;background:radial-gradient(ellipse at 45% 48%,#fff5 1%,#ffffff00 37%,#ffffff05 60%,#fff2),
- linear-gradient(128deg,#fff2,transparent 51%,#05052118);
- box-shadow:inset .02em .03em .085em #ffffffc9,inset -.06em -.08em .12em #aecfff7a,inset 0 -.28em .55em #accaff42,inset .2em .2em .31em #ffffff14,0 .17em .2em #08091c0a;
- transition:transform var(--ease) cubic-bezier(.26,1.34,.36,1)}
-.knob svg{position:absolute;width:1.76em;height:1.76em;fill:white;stroke:none;filter:drop-shadow(0 0 .22em #ffacfe);transition:opacity var(--quick),transform var(--ease)}
-.mode[aria-checked=true] .knob{transform:translateX(-7.16em)}
-.knob svg+svg,.mode[aria-checked=true] .knob svg:first-child{opacity:0;transform:scale(.33) rotate(-50deg)}
-.mode[aria-checked=true] .knob svg+svg{opacity:1;transform:none;filter:drop-shadow(0 0 .32em #fff6ba)}
-.caption{font-weight:400;font-size:1.58em;letter-spacing:-.05em;position:absolute;max-width:54%;text-shadow:0 1px .26em #22032a30;transition:opacity var(--quick),transform var(--ease)}
-.a{left:.82em}.b{right:.88em}
-.mode[aria-checked=true] .a,.mode[aria-checked=false] .b{opacity:0;transform:scale(.75)}
+ border-radius:50%;background:radial-gradient(ellipse at var(--glint) 0,#fff2,transparent 33%),radial-gradient(closest-side,transparent 57%,#11153214 78%,#e3ecff38);
+ -webkit-backdrop-filter:saturate(122%);backdrop-filter:saturate(122%) var(--warp, );
+ box-shadow:inset .02em .03em .085em #ffffffac,inset -.06em -.08em .12em #aecfff7a,inset 0 -.28em .55em #accaff42,0 .23em .35em #08091c0f}
+.mode.gpu,.mode.gpu .day,.mode.gpu .knob{background:none}
+.mode.gpu:before{display:none}
+.mode.gpu .knob{backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:0 .18em .4em #0d143010}
+.mode.gpu{box-shadow:0 .8em 1.5em -.52em rgb(15 33 212 / calc(.54 - var(--day)*.5)),0 -.64em 1.1em -.41em rgb(126 0 253 / calc(.29 - var(--day)*.29))}
+.mode.gpu .day{box-shadow:0 2.85em 1.25em -.64em #171a303d,0 .92em 1em -.36em #ffe38bb0,0 -.58em .96em -.39em #fff2a67d}
+.mode canvas{position:absolute;left:-2.25em;top:-1.2em;width:16em;height:6.5em;pointer-events:none}
+.knob svg{position:absolute;width:1.72em;height:1.72em;fill:white;stroke:none;filter:drop-shadow(0 0 .24em #ffacfe)}
+.caption{font-size:1.58em;font-weight:370;letter-spacing:-.023em;position:absolute;max-width:51%;text-shadow:0 1px .26em #22032a30}
+.a{left:.72em}.b{right:.76em}
+.a,.knob svg:first-child{opacity:clamp(0,1.19 - var(--day)*1.38,1)}
+.b,.knob svg+svg{opacity:clamp(0,var(--day)*1.38 - .19,1)}
+.knob svg+svg{filter:drop-shadow(0 0 .28em #fff6ba)}
+
 `,
     render: renderToggle,
   },
@@ -633,17 +692,23 @@ export const glassCatalog = [
       group: 'Components',
       scene: 'mist',
       help: 'Select a destination. Use the arrow keys to move between links.',
+      spring,
       defaults: { items: 'Inbox, Draft', hrefs: '', value: 0, blur: 14, opacity: 6, highlights: 95 },
     },
     css: `
 nav.glass{display:flex;align-items:stretch;padding:.45em;border-radius:10em;width:max-content;max-width:100%;direction:ltr;
   box-shadow:inset 0 .15em .5em #cbebff22,inset 0 -.48em .87em -.22em #f6ffff52,0 .3em .58em -.32em #101d2c88,0 0 .12em #172931cc;
   background:linear-gradient(#0a263023,transparent 48%,#dbf6ff0d),var(--face)}
-nav.glass:before{background:linear-gradient(175deg,#b6edff80,#ffffff25 33%,#162e37b0 58%,var(--shine) 88%,#c9e5eeaa);padding:max(1px,calc(var(--edge)*1.35))}
+nav.glass:before{background:
+ radial-gradient(ellipse 29% 12% at var(--at) 100%,var(--shine),transparent),
+ linear-gradient(to right,#10232b77,transparent 15% 85%,#0819209c),
+ linear-gradient(180deg,#a6d6ea80,#577d9430 24%,#06151ad9 59%,#fbffffe6 98%);
+ padding:max(1px,calc(var(--edge)*1.25)) max(1px,calc(var(--edge)*.72)) max(1px,calc(var(--edge)*1.38))}
+nav.glass:after{content:'';pointer-events:none;position:absolute;inset:auto 12% 0;height:.12em;background:linear-gradient(90deg,transparent,var(--shine) 35% 63%,transparent);filter:blur(.026em)}
 nav a{position:relative;min-width:0;flex:1 1 0;text-decoration:none;text-align:center;font-weight:400;font-size:1.32em;letter-spacing:-.032em;
- color:inherit;opacity:.54;padding:.94em .46em;transition:opacity var(--quick);border-radius:9em}
-nav a[aria-current]{opacity:1}nav a:hover{opacity:1}
-.indicator{position:absolute;display:block;border-radius:8em;top:.46em;bottom:.46em;left:.46em;background:linear-gradient(#07192163,#10263220);box-shadow:inset 0 .03em .08em #0c17204a,0 .03em .03em #fff1;transition:transform var(--ease) cubic-bezier(.2,1.19,.38,1)}
+ color:inherit;opacity:.49;padding:.94em .46em;transition:opacity var(--quick);border-radius:9em}
+nav a[aria-current]{opacity:1}nav a:hover{opacity:.91}nav a[aria-current]:hover{opacity:1}
+.indicator{position:absolute;display:block;border-radius:8em;top:.46em;bottom:.46em;left:.46em;background:linear-gradient(#07192163,#10263220);box-shadow:inset 0 .03em .08em #0c17204a,0 .03em .03em #fff1;backdrop-filter:saturate(117%) var(--warp, );pointer-events:none}
 .light .indicator{background:#ffffff80}
 `,
     render: renderNav,
@@ -658,7 +723,8 @@ nav a[aria-current]{opacity:1}nav a:hover{opacity:1}
       defaults: {
         label: 'Button',
         light: true,
-        opacity: 21,
+        opacity: 9,
+        blur: 6,
         thickness: 145,
         highlights: 100,
         disabled: false,
@@ -666,19 +732,27 @@ nav a[aria-current]{opacity:1}nav a:hover{opacity:1}
     },
     css: `
 button.glass{--radius:1.48em;min-height:4.24em;width:11.5em;max-width:100%;position:relative;letter-spacing:-.025em;
-   box-shadow:0 1.74em .8em -.81em #4253774a,0 .76em .8em -.25em var(--shadow),
+   box-shadow:0 .46em .7em -.36em var(--shadow),0 .11em .15em #454e6526,
    inset 0 .11em .06em #fff,inset 0 -.11em .08em #fff9,inset .14em .28em .34em -.28em #fff,
    inset 0 0 .22em .12em #6a7a9455,inset 0 -.7em .8em -.35em #ffffffa1,inset .57em -.03em .8em -.43em #52648588,
    inset -.29em .1em .33em -.22em #fff;
-   background:radial-gradient(ellipse 70% 60% at var(--mx) var(--my),var(--shine),transparent),
+   background:radial-gradient(ellipse 46% 43% at var(--mx) var(--my),rgb(255 255 255 / calc(var(--gleam)*.62)),transparent),
     radial-gradient(ellipse 54% 44% at 57% 102%,var(--shine),transparent),
     radial-gradient(ellipse at 18% 66%,#46536e29,transparent 59%),linear-gradient(118deg,#c0cbe02e,#ffffff44 76%,#bcc9dd40),var(--face)}
-button.glass:before{inset:.06em;background:linear-gradient(96deg,#fff,#5a698060 8%,#fff 18%,#34435799 50%,#fff 77%,#4f5d71c4 87%,#fff 100%)}
-button.glass:after{content:"";position:absolute;inset:.16em;border-radius:1.32em;box-shadow:0 0 .1em var(--shine),inset 0 0 .22em #384a6b80,inset 0 -.07em .08em var(--shine);border:1px solid #fff9}
+button.glass.press{transform:perspective(28em) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform var(--quick),filter var(--quick);filter:none}
+button.glass.press:active:not(:disabled){transform:translateY(.085em) scale(.97);filter:brightness(1.04)}
+.kit:before{content:'';position:absolute;inset:71% 1% -38%;pointer-events:none;
+ background:radial-gradient(ellipse 32% 52% at 21% 51%,#26385866,transparent),radial-gradient(ellipse 33% 56% at 81% 51%,#26385875,transparent),
+ radial-gradient(ellipse 35% 38% at 50% 56%,#fff,transparent);
+ filter:blur(.32em);transition:transform var(--quick),filter var(--quick)}
+.kit:has(button:active):before{transform:translateY(-.43em) scale(.94);filter:blur(.2em)}
+button.glass b:after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse 5% 9% at 15% 95%,var(--shine) 28%,transparent),radial-gradient(ellipse 5% 8% at 93% 13%,var(--shine) 28%,transparent);z-index:3;filter:drop-shadow(0 0 .14em var(--shine))}
+button.glass:before{inset:.035em;background:linear-gradient(96deg,#fff,#5a698060 8%,#fff 18%,#34435799 50%,#fff 77%,#4f5d71c4 87%,#fff 100%)}
+button.glass:after{content:"";position:absolute;inset:.19em;border-radius:1.29em;box-shadow:0 0 .1em var(--shine),inset 0 0 .22em #384a6b80,inset 0 -.07em .08em var(--shine);border:1px solid #fff9}
 .light button{color:#565d69}
-button span{font-size:1.29em;font-weight:470;max-width:82%}
+button span{font-size:1.28em;font-weight:425;max-width:82%}
 b{position:absolute;inset:-.04em;border-radius:inherit;pointer-events:none;
- background:radial-gradient(ellipse 12% 13% at 16% 95%,var(--shine),transparent),radial-gradient(ellipse 13% 14% at 95% 17%,var(--shine),transparent),radial-gradient(ellipse 16% 9% at 18% 3%,white,transparent)}
+ background:radial-gradient(ellipse 9% 12% at var(--mx) 97%,var(--shine),transparent),radial-gradient(ellipse 7% 14% at 14% 95%,var(--shine) 18%,transparent),radial-gradient(ellipse 8% 13% at 93% 13%,var(--shine) 18%,transparent),radial-gradient(ellipse 16% 9% at 18% 3%,white,transparent)}
 `,
     render: renderButton,
   },
@@ -915,51 +989,7 @@ button:hover:not(:disabled){background:#fff4}
 `,
     render: renderPages,
   },
-  {
-    ...{
-      id: 'reveal',
-      name: 'Crystal Reveal',
-      group: 'Text Animations',
-      scene: 'cloud',
-      help: 'Reveal a headline through a moving line of focus. Arabic words stay connected.',
-      defaults: { label: 'Crystal clear.', light: true, loop: true, highlights: 95 },
-    },
-    css: `
-h2{font-size:2.33em;letter-spacing:-.064em;font-weight:640;line-height:1.2;margin:0;max-width:100%;text-align:center;overflow-wrap:anywhere}
-h2:dir(rtl){letter-spacing:normal}span{display:inline-block;white-space:pre;max-width:100%;background:linear-gradient(145deg,currentColor 15%,var(--shine) 40%,currentColor 62%);background-size:300% 140%;background-position:100% 0;background-clip:text;-webkit-text-fill-color:transparent}`,
-    render: renderReveal,
-  },
-  {
-    ...{
-      id: 'shimmer',
-      name: 'Prism Type',
-      group: 'Text Animations',
-      scene: 'space',
-      help: 'Slide a band of refracted colour through your own text.',
-      defaults: { label: 'Prism', loop: true, highlights: 86 },
-    },
-    css: `
-h2{position:relative;display:block;max-width:100%;text-align:center;font-weight:650;margin:0;letter-spacing:-.066em;font-size:3.27em;line-height:1.23;
- background:linear-gradient(112deg,#dee8ff 8%,#ffffff72 20%,#fff 27%,#99dbff 35%,#bc93ff 42%,#ffe8f4 48%,white 55%,#a7c6ff 62%,#8587dbac 67%,#fff 86%);
- background-position:47% center;background-size:240% 100%;background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:.014em var(--shine);
- filter:drop-shadow(0 .09em .17em #95a9ff50);overflow-wrap:anywhere}
-h2:dir(rtl){letter-spacing:normal}`,
-    render: renderPrism,
-  },
-  {
-    ...{
-      id: 'words',
-      name: 'Word Shift',
-      group: 'Text Animations',
-      scene: 'sky',
-      help: 'Cycle between short phrases. Use commas to separate them.',
-      defaults: { items: 'Design, Build, Create', loop: true, opacity: 12 },
-    },
-    css: `
-.word{font-size:1.92em;letter-spacing:-.045em;line-height:1;margin:0;min-width:6.1em;max-width:100%;text-align:center;--radius:1.3em;padding:.59em .93em;font-weight:530}
-.word span{display:block}.word span:dir(rtl){letter-spacing:normal}`,
-    render: renderWords,
-  },
+  ...typeEffects,
   {
     ...{
       id: 'orbit',
@@ -970,7 +1000,7 @@ h2:dir(rtl){letter-spacing:normal}`,
       defaults: { loop: true, opacity: 14, blur: 4 },
     },
     css: `
-.space{position:relative;display:grid;place-items:center;width:15em;height:10em}
+.space{position:relative;overflow:clip;overflow-clip-margin:1em;display:grid;place-items:center;width:15em;height:10em}
 .orb.glass{width:7.7em;height:7.7em;border-radius:50%;background:radial-gradient(ellipse at 28% 15%,var(--shine),#ffffff10 25%,transparent 50%),radial-gradient(ellipse at 75% 94%,#a0e8ff8f,transparent 50%),var(--face);
 box-shadow:inset 0 -.24em .33em -.21em #fff,inset .46em .84em 1em #d8e7ff5c,inset -.41em -.56em 1.3em #ffffff36,0 .6em 1.5em #17255f54}
 .axis{position:absolute;transform:rotate(-23deg) scaleY(.37);width:14em;aspect-ratio:1}
@@ -1010,7 +1040,13 @@ box-shadow:inset 0 -.24em .33em -.21em #fff,inset .46em .84em 1em #d8e7ff5c,inse
 .track i:nth-child(2){background-color:#ffcaeb99}.track i:last-child{background-color:#9db9ff99}`,
     render: renderLoader,
   },
+  ...transitions,
+  ...scrollEffects,
 ];
+for (const entry of glassCatalog) {
+  if (['Text Animations', 'Transitions', 'Scroll Animations'].includes(entry.group))
+    entry.defaults.curve = 'smooth';
+}
 
 export function createGlassUI(host, id, options = {}) {
   const item = glassCatalog.find((entry) => entry.id === id);

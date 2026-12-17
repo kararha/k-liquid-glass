@@ -1,6 +1,6 @@
 {
   "name": "k-liquid-glass",
-  "version": "0.6.0-alpha.0",
+  "version": "0.7.0-alpha.0",
   "private": true,
   "type": "module",
   "description": "An open-source WebGL2 library for liquid glass in web interfaces and motion graphics. Build interactive lenses, layered surfaces and frame-by-frame animations.",
@@ -16,6 +16,7 @@
     "demo": "node demo/build.js",
     "check": "npm test && npm run demo",
     "test:transfer": "npm run demo && node test/transfer.cjs",
+    "test:effects": "node test/effects.cjs",
     "test:library": "npm run demo && node test/library.cjs"
   },
   "files": [

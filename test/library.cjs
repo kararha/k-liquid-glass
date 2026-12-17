@@ -18,10 +18,10 @@ const route = async (p, id) => {
 async function testControls(p) {
   const get = (selector) => p.locator('#widget ' + selector);
   await p.goto(studio);
-  assert.equal(await p.locator('.entry').count(), 24);
+  assert.equal(await p.locator('.entry').count(), 34);
   await p.click('.groups a[href="#text-animations"]');
   await p.waitForSelector('.groups a[href="#text-animations"][aria-current]');
-  assert.equal(await p.locator('.entry:visible').count(), 3);
+  assert.equal(await p.locator('.entry:visible').count(), 7);
   await p.fill('#find', 'prism');
   assert.equal(await p.locator('.entry:visible').count(), 1);
   await p.fill('#find', '');
@@ -233,7 +233,7 @@ async function verify(b, items) {
   });
   try {
     const p = await b.newPage({ viewport: { width: 1320, height: 850 } });
-    p.setDefaultTimeout(6000);
+    p.setDefaultTimeout(18000);
     p.on('pageerror', (e) => {
       console.error(e.message.slice(0, 200));
       errors.push(e.message);

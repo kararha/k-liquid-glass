@@ -10,10 +10,14 @@ export function widgetExport(format, item, settings, bundle, scenes) {
       .replaceAll('<', '\\u003c')
       .replaceAll('>', '\\u003e')
       .replaceAll('`', '\\u0060');
-  const { render, ...data } = item;
+  const { render, spring, shader, ...data } = item;
+  const helpers = Object.entries({ spring, shader })
+    .filter(([, f]) => f)
+    .map(([key, fn]) => 'item.' + key + ' = ' + fn.toString() + ';\n')
+    .join('');
   const header = '/*\n' + bundle.license.trim() + '\n*/\n';
   const defaults = 'const configured = ' + literal(settings) + ';\n';
-  const code = 'const item = ' + literal(data) + ';\nitem.render = ' + render.toString() + ';\n';
+  const code = 'const item = ' + literal(data) + ';\nitem.render = ' + render.toString() + ';\n' + helpers;
   const wrapper = react
     ? `'use client';
 import { createElement, forwardRef, useEffect, useRef, useImperativeHandle } from 'react';
@@ -27,10 +31,12 @@ const ${component} = forwardRef(function ${component}({ className, style, ...pro
     return () => { live.current.dispose(); live.current = null; };
   }, []);
   useEffect(() => {
-    live.current.update({ ...configured, onAction: undefined, onChange: undefined, ...props });
+    live.current.update({ ...configured, onAction: undefined, onChange: undefined, onProgress: undefined, ...props });
   });
   useImperativeHandle(ref, () => ({
     replay: () => live.current?.replay(),
+    seek: progress => live.current?.seek(progress),
+    setContent: (name, el) => live.current?.setContent(name, el),
     show: () => live.current?.show(),
     dismiss: () => live.current?.dismiss(),
   }), []);
@@ -50,15 +56,13 @@ export default ${component};
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         '<title>' + item.name + '</title>',
         '<style>body{margin:0;min-height:100svh;display:grid;place-items:center;background:' +
-          scenes[item.id === 'toggle' && settings.value ? 'day' : item.scene] +
-          ';--glass-unit:min(4.9vw,30px)}#app{max-width:94vw;text-align:center}</style>',
+          scenes[item.scene] +
+          ';--glass-unit:min(4.9vw,30px)}#app{max-width:94vw;text-align:center;position:relative}body:before{content:"";position:absolute;inset:0;opacity:var(--day,0);background:' +
+          scenes.day +
+          '}</style>',
         '</head><body><div id="app"></div><script type="module">',
         moduleText.replace(/<\\?\/script/gi, '<\\/script'),
-        'mount(document.getElementById("app"), { onChange(value) { if (item.id === "toggle") document.body.style.background = value ? "' +
-          scenes.day +
-          '" : "' +
-          scenes.night +
-          '"; } });',
+        'mount(document.getElementById("app"), { onProgress(value) { if (item.id === "toggle") document.body.style.setProperty("--day",value); } });',
         '<' + '/script></body></html>',
       ].join('\n')
     : moduleText;
@@ -106,7 +110,13 @@ export default ${component};
       (html
         ? ''
         : 'Connect onChange(value) or onAction(action) where relevant. The host provides the page background.'),
-    'Verify the component on wide and narrow screens. Do not fetch fonts, images or scripts.',
+    (['Transitions', 'Scroll Animations'].includes(item.group) && !html
+      ? 'Use the ' +
+        (react ? 'React ref' : 'returned handle') +
+        ' methods seek(progress) from 0 to 1 and setContent(name, element) with ' +
+        (item.group === 'Transitions' ? 'from and to' : 'slide-0, slide-1 and subsequent zero-based') +
+        ' slot names. '
+      : '') + 'Verify the component on wide and narrow screens. Do not fetch fonts, images or scripts.',
     'Usage\n```' + language + '\n' + usage + '\n```',
     'File: ' + file + '\n```' + language + '\n' + source.trimEnd() + '\n```',
   ].join('\n\n');

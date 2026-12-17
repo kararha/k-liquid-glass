@@ -10,6 +10,7 @@ export function mountControl(host, item, initial = {}) {
     `
     :host { color-scheme:normal }
     * { box-sizing:border-box }
+    .kit[data-still] *,.kit[data-still] *:before,.kit[data-still] *:after {transition:none!important;animation:none!important}
     .kit { font:400 calc(var(--glass-unit,16px)*var(--scale))/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
       color:var(--fg);position:relative;max-width:100%;min-width:0;display:grid;place-items:center;
       --shine:rgb(255 255 255 / var(--gleam));--edge:calc(.081em * var(--rim));--face:rgb(255 255 255 / var(--tint));
@@ -57,6 +58,7 @@ export function mountControl(host, item, initial = {}) {
   const defaults = {
     hideTrigger: false,
     isPreview: false,
+    thumbnail: false,
     blur: 10,
     highlights: 85,
     thickness: 100,
@@ -78,11 +80,15 @@ export function mountControl(host, item, initial = {}) {
     'motion',
     'light',
     'refraction',
+    'damping',
   ];
   const opt = { ...defaults };
   const bounded = (n, min, max) => (Number.isFinite(+n) ? Math.min(max, Math.max(min, +n)) : min);
   function parameters() {
     for (const key of Object.keys(defaults)) opt[key] = props[key] ?? defaults[key];
+    for (const key of ['refraction', 'highlights', 'opacity']) opt[key] = bounded(opt[key], 0, 100);
+    opt.thickness = bounded(opt.thickness, 0, 240);
+    opt.blur = bounded(opt.blur, 0, 32);
     opt.speed = bounded(opt.speed, 0.25, 3);
     box.className = 'kit ' + (opt.light ? 'light' : 'dark');
     const moving = opt.motion && !reduce.matches;
@@ -131,7 +137,11 @@ export function mountControl(host, item, initial = {}) {
       return el;
     };
     const icon = (path) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + path + '</svg>';
-    mounted = item.render({ box, $, o: opt, send, text, icon, animate, listen, signal }) || {};
+    const progress = (value) => {
+      if (!disposed) props.onProgress?.(value);
+    };
+    mounted =
+      item.render({ item, progress, box, $, o: opt, send, text, icon, animate, listen, signal }) || {};
     listen(box, 'pointermove', (e) => {
       if (box.hasAttribute('data-still')) return;
       const r = box.getBoundingClientRect();
@@ -142,14 +152,14 @@ export function mountControl(host, item, initial = {}) {
       box.style.removeProperty('--mx');
       box.style.removeProperty('--my');
     });
-    const surface = $('.glass');
+    const surfaces = box.querySelectorAll('.glass,[data-lens]');
     if (
-      surface &&
+      surfaces.length &&
       typeof ResizeObserver !== 'undefined' &&
       CSS.supports('backdrop-filter', 'url(#glass)') &&
       !props.thumbnail
     ) {
-      mountBevel(tree, surface, opt, signal);
+      surfaces.forEach((surface, index) => mountBevel(tree, surface, opt, signal, index));
     }
   }
   function update(patch) {
@@ -163,13 +173,17 @@ export function mountControl(host, item, initial = {}) {
     parameters();
     if (keys.includes('value')) mounted.setValue?.(opt.value);
     if (keys.includes('refraction'))
-      box.querySelector('feDisplacementMap')?.setAttribute('scale', bounded(opt.refraction, 0, 100) * 0.16);
+      box
+        .querySelectorAll('feDisplacementMap')
+        .forEach((el) => el.setAttribute('scale', opt.refraction * Number(el.dataset.power)));
+    if (keys.length) mounted.refresh?.(keys);
     // Replaying an interactive control can change its value or open a dialog.
     if (item.group !== 'Components' && keys.some((k) => ['motion', 'speed', 'blur'].includes(k)))
       mounted.replay?.();
   }
   function preference() {
     parameters();
+    mounted.refresh?.(['motion']);
     if (item.group !== 'Components') mounted.replay?.();
   }
   reduce.addEventListener('change', preference);
@@ -177,7 +191,43 @@ export function mountControl(host, item, initial = {}) {
   return {
     update,
     element: root,
-    replay: () => mounted.replay?.(),
+    setContent(name, node) {
+      if (disposed) return;
+      const slot = Array.from(box.querySelectorAll('slot')).find((s) => s.name === name);
+      if (!slot) throw new RangeError('Unknown glass slot ' + name);
+      const previous = Array.from(root.children).find((el) => el.slot === name);
+      if (node != null && (!(node instanceof Element) || node.contains(root)))
+        throw new TypeError('Expected a content element');
+      previous?.remove();
+      if (node != null) {
+        node.slot = name;
+        root.append(node);
+      }
+    },
+    replay: () => {
+      if (!disposed) mounted.replay?.();
+    },
+    seek(value) {
+      if (
+        disposed ||
+        (box.hasAttribute('data-still') && !['Transitions', 'Scroll Animations'].includes(item.group))
+      )
+        return;
+      const p = bounded(value, 0, 1);
+      if (mounted.seek) return mounted.seek(p);
+      const tracks = box.getAnimations({ subtree: true });
+      const total = Math.max(
+        0,
+        ...tracks.map((a) => {
+          const t = a.effect.getTiming();
+          return t.duration + t.delay;
+        }),
+      );
+      tracks.forEach((a) => {
+        a.pause();
+        a.currentTime = p * total;
+      });
+    },
     show: () => mounted.show?.(),
     dismiss: () => mounted.dismiss?.(),
     dispose() {
@@ -193,7 +243,7 @@ export function mountControl(host, item, initial = {}) {
 
 // A signed distance field yields an inward displacement along a rounded lip.
 // Browsers without SVG backdrop filters keep the CSS blur and specular rim.
-function mountBevel(tree, surface, opt, signal) {
+function mountBevel(tree, surface, opt, signal, index) {
   const ns = 'http://www.w3.org/2000/svg';
   const el = (name) => document.createElementNS(ns, name);
   const svg = el('svg'),
@@ -202,7 +252,9 @@ function mountBevel(tree, surface, opt, signal) {
     shift = el('feDisplacementMap');
   svg.style.cssText = 'width:0;height:0;position:absolute;overflow:hidden;pointer-events:none';
   svg.setAttribute('aria-hidden', 'true');
-  filter.id = 'kg-bevel';
+  filter.id = 'kg-bevel-' + index;
+  const lens = surface.hasAttribute('data-lens');
+  shift.dataset.power = lens ? '0.46' : '0.16';
   filter.setAttribute('color-interpolation-filters', 'sRGB');
   for (const [k, v] of Object.entries({ x: 0, y: 0, width: '100%', height: '100%' }))
     filter.setAttribute(k, v);
@@ -213,7 +265,7 @@ function mountBevel(tree, surface, opt, signal) {
     in2: 'normal',
     xChannelSelector: 'R',
     yChannelSelector: 'G',
-    scale: Math.max(0, Math.min(100, opt.refraction)) * 0.16,
+    scale: Math.max(0, Math.min(100, opt.refraction)) * Number(shift.dataset.power),
   }))
     shift.setAttribute(k, v);
   filter.append(map, shift);
@@ -231,8 +283,13 @@ function mountBevel(tree, surface, opt, signal) {
     c.height = Math.max(1, Math.round(h * s));
     const ctx = c.getContext('2d'),
       pixels = ctx.createImageData(c.width, c.height);
-    const radius = Math.min(w / 2, h / 2, parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 0);
-    const lip = Math.max(4, Math.min(h * 0.23, 15));
+    const radiusValue = getComputedStyle(surface).borderTopLeftRadius;
+    const radius = Math.min(
+      w / 2,
+      h / 2,
+      (parseFloat(radiusValue) || 0) * (radiusValue.endsWith('%') ? Math.min(w, h) / 100 : 1),
+    );
+    const lip = lens ? Math.min(w, h) * 0.47 : Math.max(4, Math.min(h * 0.23, 15));
     for (let y = 0, i = 0; y < c.height; y++)
       for (let x = 0; x < c.width; x++, i += 4) {
         const u = (x + 0.5) / s - w / 2,
@@ -241,14 +298,15 @@ function mountBevel(tree, surface, opt, signal) {
           b = Math.abs(v) - h / 2 + radius;
         const l = Math.hypot(Math.max(0, a), Math.max(0, b));
         const distance = radius - l - Math.min(Math.max(a, b), 0);
-        const strength = 122 * Math.pow(1 - Math.min(1, Math.max(0, distance / lip)), 2);
+        const t = Math.min(1, Math.max(0, distance / lip));
+        const strength = 122 * Math.pow(1 - t, lens ? 1.45 : 2);
         pixels.data[i] = 128 - strength * Math.sign(u) * (l ? Math.max(0, a) / l : Number(a > b));
         pixels.data[i + 1] = 128 - strength * Math.sign(v) * (l ? Math.max(0, b) / l : Number(a <= b));
         pixels.data[i + 3] = 255;
       }
     ctx.putImageData(pixels, 0, 0);
     map.setAttribute('href', c.toDataURL());
-    surface.style.setProperty('--warp', 'url("#kg-bevel")');
+    surface.style.setProperty('--warp', 'url("#' + filter.id + '")');
   }
   const observer = new ResizeObserver(() => {
     if (!queued) queued = requestAnimationFrame(draw);

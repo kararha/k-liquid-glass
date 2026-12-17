@@ -16,7 +16,11 @@ test('each control has one route and one React name', () => {
   for (const item of glassCatalog) {
     assert.match(item.id, /^[a-z-]+$/);
     assert.match(item.name.replaceAll(' ', ''), /^[A-Z][a-zA-Z]+$/);
-    assert.ok(['Components', 'Animations', 'Text Animations'].includes(item.group));
+    assert.ok(
+      ['Components', 'Animations', 'Text Animations', 'Transitions', 'Scroll Animations'].includes(
+        item.group,
+      ),
+    );
   }
 });
 test('portable exports preserve their selected controls and contain no Studio dependencies', () => {

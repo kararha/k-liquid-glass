@@ -1,6 +1,6 @@
 # K Liquid Glass roadmap
 
-The 0.6 alpha includes an offline gallery, 22 portable exports, two optical studies and a WebGL2 frame sampler. The items below describe proposed work. Priorities can change as we test the library in real projects.
+The 0.7 alpha includes an offline gallery, 32 portable exports, two optical studies and a WebGL2 frame sampler. The items below describe proposed work. Priorities can change as we test the library in real projects.
 
 ## Next · Measure the renderer
 
@@ -19,7 +19,7 @@ The 0.6 alpha includes an offline gallery, 22 portable exports, two optical stud
 
 ## Web integration
 
-- [x] Test the Studio clipboard payloads for the 21 web controls in React, JavaScript and offline HTML.
+- [x] Test the Studio clipboard payloads for the 31 web controls in React, JavaScript and offline HTML.
 - [ ] Check each control on physical iOS and Android devices, including SVG displacement fallback and VoiceOver.
 
 - [x] Add a small framework-free example that layers focusable HTML controls over glass.

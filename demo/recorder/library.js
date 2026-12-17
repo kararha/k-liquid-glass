@@ -32,7 +32,15 @@ const studies = [
   { id: 'panel', name: 'Glass Panel', group: 'Materials', scene: 'sky' },
 ];
 const entries = [...glassCatalog.slice(0, 4), studies[0], ...glassCatalog.slice(4), ...studies.slice(1)];
-const groups = ['library', 'components', 'text-animations', 'animations', 'materials'];
+const groups = [
+  'library',
+  'components',
+  'text-animations',
+  'animations',
+  'transitions',
+  'scroll-animations',
+  'materials',
+];
 let group = 'library',
   surround = 0,
   currentId = '',
@@ -96,6 +104,14 @@ elem('library').addEventListener('click', () => {
   filterCards();
 });
 const optionNames = {
+  gpu: 'WebGL lens',
+  damping: 'Spring damping',
+  duration: 'Duration',
+  stagger: 'Stagger',
+  reverse: 'Reverse',
+  curve: 'Easing',
+  from: 'Opening scene',
+  to: 'Closing scene',
   pages: 'Number of pages',
   required: 'Required',
   email: 'Email validation',
@@ -124,6 +140,9 @@ const optionNames = {
   disabled: 'Disabled',
 };
 const scales = {
+  damping: [49, 88, 1],
+  duration: [400, 8000, 50],
+  stagger: [0, 180, 2],
   pages: [2, 20, 1],
   opacity: [0, 65, 1],
   blur: [0, 28, 1],
@@ -137,7 +156,7 @@ const scales = {
 function scene() {
   const wrap = elem('liveScene');
   wrap.style.background = backgrounds[[widgetItem.scene, 'light', 'dark', 'iris'][surround]];
-  wrap.classList.toggle('work', surround === 0 && widgetItem.id === 'toggle' && widgetProps.value);
+  wrap.classList.toggle('work', surround === 0 && widgetItem.id === 'toggle');
   active('surround', surround);
 }
 choices('surround').forEach(
@@ -152,21 +171,32 @@ function setWidget(k, v) {
   widgetProps[k] = v;
   widgetApi.update({ [k]: v });
   if (widgetItem.id === 'toggle' && k === 'value') scene();
+  if (k === 'gpu' || k === 'motion') updateSupport();
   if (coding) showCode();
 }
 function makeField(k, into) {
   const v = widgetProps[k];
   const label = document.createElement('label');
-  const input = document.createElement('input');
+  const input = document.createElement(k === 'curve' ? 'select' : 'input');
   input.id = 'option-' + k;
   let name = optionNames[k] || k;
+  if (k === 'duration' && ['words', 'morph'].includes(widgetItem.id)) name = 'Time per phrase';
+  if (k === 'duration' && widgetItem.group === 'Scroll Animations') name = 'Replay duration';
+  if (k === 'items' && ['words', 'morph'].includes(widgetItem.id)) name = 'Phrases separated by , or ،';
   if (k === 'value' && ['navbar', 'select'].includes(widgetItem.id)) name = 'Selected item';
   if (k === 'value' && widgetItem.id === 'toggle') name = 'Work mode';
   if (k === 'value' && widgetItem.id === 'pagination') name = 'Current page';
   if (k === 'value' && widgetItem.id === 'search') name = 'Initial query';
   if (k === 'value' && widgetItem.id === 'accordion') name = 'Open';
   input.setAttribute('aria-label', name);
-  if (typeof v === 'boolean') {
+  if (k === 'curve') {
+    label.className = 'text-field';
+    for (const key of ['smooth', 'linear', 'expressive'])
+      input.add(new Option(key[0].toUpperCase() + key.slice(1), key));
+    input.value = v;
+    input.onchange = () => setWidget(k, input.value);
+    label.append(name, input);
+  } else if (typeof v === 'boolean') {
     label.className = 'switch';
     input.type = 'checkbox';
     input.checked = v;
@@ -205,7 +235,14 @@ function makeField(k, into) {
           ? +input.value + '×'
           : k === 'value' && widgetProps.items
             ? String(+input.value + 1)
-            : input.value + (k === 'blur' ? ' px' : k === 'timeout' || widgetProps.pages ? '' : '%');
+            : input.value +
+              (['stagger', 'duration'].includes(k)
+                ? ' ms'
+                : k === 'blur'
+                  ? ' px'
+                  : k === 'timeout' || widgetProps.pages
+                    ? ''
+                    : '%');
       input.setAttribute('aria-valuetext', out.textContent);
     }
     input.oninput = () => {
@@ -223,20 +260,35 @@ function makeField(k, into) {
 }
 function optionMax() {
   if (!('items' in widgetProps)) return 100;
-  const n = widgetProps.items.split(',').filter((v) => v.trim()).length;
+  const n = widgetProps.items.split(/[,،]/).filter((v) => v.trim()).length;
   return Math.max(0, Math.min(n, widgetItem.id === 'navbar' ? 6 : n) - 1);
 }
+function updateSupport() {
+  const shadow = widgetApi.element.shadowRoot;
+  elem('scrub').disabled =
+    widgetItem.group === 'Text Animations' && shadow.querySelector('.kit').hasAttribute('data-still');
+  const optical =
+    widgetItem.id === 'toggle' ? (shadow.querySelector('.gpu') ? ' · WebGL 2' : ' · CSS fallback') : '';
+  elem('notice').textContent = 'Interactive · ' + widgetItem.group + optical;
+}
+matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change', () => {
+  if (widgetApi)
+    queueMicrotask(() => {
+      if (widgetApi) updateSupport();
+    });
+});
 function setupWidget() {
   widgetApi?.dispose();
   const item = widgetItem;
   surround = 0;
-  const useGlass = !['shimmer', 'reveal'].includes(item.id);
-  const useLight = !['toggle', 'shimmer', 'orbit', 'ripple', 'loader'].includes(item.id);
+  const useGlass = !['shimmer', 'scan', 'morph', 'reveal'].includes(item.id);
+  const useLight = !['toggle', 'shimmer', 'glass-text', 'orbit', 'ripple', 'loader'].includes(item.id);
   widgetProps = { ...item.defaults };
   const knobs = useGlass
     ? ['opacity', 'blur', 'highlights', 'refraction', 'thickness', 'scale']
     : ['highlights', 'scale'];
-  if (item.id === 'reveal') knobs.unshift('blur');
+  if (['reveal', 'morph'].includes(item.id)) knobs.unshift('blur');
+  if (item.id === 'toggle') knobs.push('gpu');
   const switches = ['speed', 'motion'];
   if (useLight) switches.push('light');
   if ('loop' in widgetProps) switches.push('loop');
@@ -254,12 +306,31 @@ function setupWidget() {
   for (const k of [...knobs, ...switches]) widgetProps[k] ??= base[k];
   for (const id of ['labels', 'materialFields', 'lightFields']) elem(id).replaceChildren();
   const customKeys = Object.keys(widgetProps).filter((k) => !knobs.includes(k) && !switches.includes(k));
-  for (const k of customKeys) makeField(k, typeof widgetProps[k] === 'string' ? 'labels' : 'lightFields');
+  for (const k of customKeys)
+    makeField(k, typeof widgetProps[k] === 'string' && k !== 'curve' ? 'labels' : 'lightFields');
   for (const k of knobs) makeField(k, 'materialFields');
   for (const k of switches) makeField(k, 'lightFields');
+  const scrub = elem('scrub');
+  elem('timeline').hidden = !('duration' in widgetProps);
+  const sync = (p) => {
+    scrub.value = Math.round(p * 1000);
+    setRange(scrub);
+    elem('percent').textContent = Math.round(p * 100) + '%';
+    scrub.setAttribute('aria-valuetext', elem('percent').textContent);
+  };
+  sync(0);
+  scrub.oninput = () => {
+    const p = scrub.value / 1000;
+    sync(p);
+    widgetApi.seek(p);
+  };
   widgetApi = mountControl(elem('widget'), item, {
     ...widgetProps,
     isPreview: true,
+    onProgress(p) {
+      if (item.id === 'toggle') elem('liveScene').style.setProperty('--day', p);
+      else sync(p);
+    },
     onChange(value) {
       if (!('value' in widgetProps)) return;
       const input = elem('option-value');
@@ -292,7 +363,10 @@ function setupWidget() {
     }[item.id] || 'Replay';
   if (coding) showCode();
 }
-elem('uiReset').onclick = setupWidget;
+elem('uiReset').onclick = () => {
+  setupWidget();
+  updateSupport();
+};
 function navigate(id) {
   closeMenus();
   fullscreen(false);
@@ -329,7 +403,7 @@ function navigate(id) {
     widgetItem = item;
     view(false);
     setupWidget();
-    elem('notice').textContent = 'Interactive · ' + item.group;
+    updateSupport();
   } else {
     selectSurface(studies.indexOf(item));
     elem('notice').textContent = webgl

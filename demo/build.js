@@ -61,7 +61,10 @@ build(
   'recorder/template.html',
   [
     ...component,
+    '../src/switch-optics.js',
     '../src/ui.js',
+    '../src/type.js',
+    '../src/scenes.js',
     '../src/controls.js',
     'recorder/export.js',
     'recorder/studio.js',
