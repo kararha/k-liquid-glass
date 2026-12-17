@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:"
+    />
+    <title>K Liquid Glass — Surface studio</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        color-scheme: dark;
+        background: #111215;
+        color: #fafaf9;
+        font:
+          15px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          Arial,
+          sans-serif;
+        --dim: #a6a9b0;
+        --rule: #303237;
+        --active: #caf6e3;
+      }
+      body {
+        margin: 0;
+      }
+      header,
+      main,
+      footer {
+        width: min(1340px, 93vw);
+        margin: auto;
+      }
+      header,
+      .bar,
+      .brand,
+      .modes,
+      .two,
+      footer,
+      .summary,
+      .buttons,
+      .toolbar,
+      .skins,
+      .track,
+      .backdrops,
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header,
+      .bar,
+      .two,
+      footer,
+      .summary,
+      .toolbar,
+      .top {
+        justify-content: space-between;
+      }
+      header {
+        padding: 23px 0;
+        border-bottom: 1px solid var(--rule);
+      }
+      .brand {
+        font-weight: 620;
+        font-size: 20px;
+        letter-spacing: -0.6px;
+      }
+      .logo {
+        height: 32px;
+        width: 32px;
+        border: 1px solid #fff8;
+        border-radius: 66% 34% 66% 34%;
+        background: linear-gradient(136deg, #466675 4%, #111922 46%, #7fb1aa);
+        box-shadow: inset 2px 3px 4px #ffffff90;
+        position: relative;
+      }
+      .logo:after {
+        content: '';
+        position: absolute;
+        inset: 5px;
+        border-radius: inherit;
+        border: 1px solid #ffffffaf;
+      }
+      button,
+      label,
+      input,
+      select {
+        font: inherit;
+      }
+      button,
+      .load {
+        background: #202126;
+        color: #ecedee;
+        border: 1px solid #393a40;
+        border-radius: 9px;
+        padding: 10px 15px;
+        font-weight: 510;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        font-size: 14px;
+        white-space: nowrap;
+        line-height: 1.3;
+      }
+      button:hover,
+      .load:hover {
+        border-color: #9297a2;
+      }
+      button:focus-visible,
+      .load:focus-within,
+      input:focus-visible,
+      #stage:focus-visible {
+        outline: 2px solid var(--active);
+        outline-offset: 3px;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .modes {
+        border: 1px solid var(--rule);
+        border-radius: 11px;
+        padding: 4px;
+        gap: 3px;
+        background: #191a1e;
+      }
+      .modes button,
+      .skins button {
+        background: transparent;
+        border-color: transparent;
+        padding: 7px 16px;
+        color: #bfc2ca;
+      }
+      .modes button[aria-pressed='true'] {
+        background: #efefef;
+        color: #121417;
+        box-shadow: 0 1px 6px #0003;
+        border-radius: 7px;
+      }
+      #code {
+        color: var(--active);
+        border-color: #385449;
+        background: #1c2c27;
+      }
+      code,
+      output,
+      .tag,
+      pre {
+        font:
+          12px/1.4 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+        color: #c0c3ca;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 292px;
+        gap: 34px;
+        padding: 28px 0 26px;
+      }
+      #stage {
+        position: relative;
+        aspect-ratio: 4 / 3;
+        width: 100%;
+        overflow: hidden;
+        background: #263a4b;
+        border-radius: 17px;
+        touch-action: none;
+        cursor: grab;
+        user-select: none;
+      }
+      #stage:active {
+        cursor: grabbing;
+      }
+      #stage canvas {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        inset: 0;
+        display: block;
+      }
+      #stage:after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        box-shadow: inset 0 0 0 1px #fff2;
+        border-radius: 17px;
+      }
+      #status {
+        position: absolute;
+        top: 22px;
+        left: 23px;
+        color: white;
+        font:
+          11px ui-monospace,
+          monospace;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        text-shadow: 0 1px 7px #05080e70;
+        pointer-events: none;
+      }
+      #status:before {
+        content: '';
+        display: block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--active);
+        box-shadow: 0 0 8px #a4e6d977;
+      }
+      #message {
+        position: absolute;
+        bottom: 20px;
+        left: 24px;
+        background: #111821d1;
+        padding: 8px 13px;
+        border-radius: 18px;
+        font-size: 13px;
+        color: #ffffff;
+        pointer-events: none;
+      }
+      #fallback {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        border: 1px solid #ffffffa0;
+        backdrop-filter: blur(9px);
+        background: #fff1;
+        box-shadow:
+          inset 0 0 8px #ffffff6a,
+          0 5px 10px #06102050;
+      }
+      .toolbar {
+        padding: 15px 0;
+        flex-wrap: wrap;
+      }
+      #play {
+        background: var(--active);
+        color: #0d271e;
+        min-width: 100px;
+        border-color: transparent;
+      }
+      .track {
+        flex: 1;
+        min-width: 145px;
+      }
+      .track input {
+        flex: 1;
+      }
+      .track output {
+        min-width: 74px;
+        text-align: right;
+      }
+      input[type='range'] {
+        display: block;
+        margin: 3px 0;
+        width: 100%;
+        min-width: 40px;
+        cursor: ew-resize;
+        accent-color: var(--active);
+        height: 17px;
+      }
+      .backdrops {
+        border-top: 1px solid var(--rule);
+        padding-top: 16px;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .backdrops .tag {
+        margin-right: 8px;
+        color: #aaadb6;
+      }
+      #choices {
+        display: contents;
+      }
+      .backdrops button,
+      .load {
+        padding: 7px 11px;
+        font-size: 13px;
+        background: none;
+      }
+      .backdrops [aria-pressed='true'],
+      .skins [aria-pressed='true'] {
+        color: var(--active);
+        border-color: #58796c;
+        background: #1e2c28;
+      }
+      .load {
+        margin-left: auto;
+        position: relative;
+      }
+      .load input {
+        width: 1px;
+        height: 1px;
+        position: absolute;
+        opacity: 0;
+      }
+      .swatch {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 1px solid #fff3;
+      }
+      #reset {
+        border: none;
+        background: none;
+        padding: 3px 0;
+        color: #b7bac2;
+        font-size: 13px;
+      }
+      .tag {
+        text-transform: uppercase;
+        letter-spacing: 1.3px;
+        font-size: 11px;
+        color: #a9acb4;
+      }
+      h1,
+      h2 {
+        margin: 13px 0 7px;
+        font-size: 28px;
+        letter-spacing: -0.95px;
+        line-height: 1.2;
+        font-weight: 550;
+      }
+      p {
+        margin: 0;
+        color: #b8bbc2;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .skins {
+        background: #191a1e;
+        padding: 4px;
+        border-radius: 9px;
+        margin: 19px 0 9px;
+        gap: 2px;
+      }
+      .skins button {
+        flex: 1;
+        font-size: 13px;
+        padding: 7px 8px;
+      }
+      #knobs {
+        padding: 12px 0 20px;
+        border-bottom: 1px solid var(--rule);
+      }
+      #knobs label {
+        font-size: 14px;
+        display: block;
+        margin: 0 0 13px;
+      }
+      #knobs label:last-child {
+        margin: 0;
+      }
+      .switches label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 14px 0;
+        gap: 12px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      input[type='checkbox'] {
+        appearance: none;
+        border: 0;
+        border-radius: 20px;
+        cursor: pointer;
+        background: #4a4d56;
+        margin: 0;
+        width: 37px;
+        height: 22px;
+        position: relative;
+      }
+      input[type='checkbox']:checked {
+        background: var(--active);
+      }
+      input[type='checkbox']:before {
+        content: '';
+        background: white;
+        position: absolute;
+        inset: 3px auto 3px 3px;
+        width: 16px;
+        border-radius: 50%;
+        box-shadow: 0 1px 2px #0004;
+      }
+      input[type='checkbox']:checked:before {
+        background: #182320;
+        left: 18px;
+      }
+      footer {
+        border-top: 1px solid var(--rule);
+        color: var(--dim);
+        font-size: 13px;
+        padding: 19px 0 26px;
+        flex-wrap: wrap;
+      }
+      dialog {
+        max-width: min(700px, 92vw);
+        border-radius: 16px;
+        background: #191b20;
+        color: white;
+        padding: 25px;
+        border: 1px solid #42464e;
+      }
+      dialog::backdrop {
+        background: #000b;
+      }
+      pre {
+        white-space: pre;
+        overflow: auto;
+        max-height: 51vh;
+        padding: 15px;
+        font-size: 13px;
+        background: #0e1013;
+        color: var(--active);
+        border-radius: 10px;
+      }
+      h2 {
+        font-size: 22px;
+      }
+      #close {
+        padding: 6px 10px;
+      }
+      #copy {
+        color: var(--active);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (min-width: 1100px) and (max-height: 950px) {
+        header,
+        main,
+        footer {
+          max-width: calc(99vh + 330px);
+        }
+        #stage {
+          aspect-ratio: 1.5;
+        }
+        #stage canvas {
+          height: 112.5%;
+          top: -6.25%;
+        }
+      }
+      @media (max-width: 980px) {
+        main {
+          grid-template-columns: 1fr;
+          gap: 17px;
+          padding: 18px 0;
+        }
+        header {
+          padding: 16px 0;
+          flex-wrap: wrap;
+        }
+        .modes button {
+          font-size: 13px;
+          padding: 7px 12px;
+        }
+        .brand {
+          font-size: 18px;
+        }
+        .logo {
+          height: 27px;
+          width: 27px;
+        }
+        aside {
+          border-top: 1px solid var(--rule);
+          padding: 17px 0;
+        }
+        #knobs {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 0 23px;
+        }
+        #status {
+          top: 13px;
+          left: 15px;
+        }
+        #message {
+          font-size: 12px;
+          bottom: 14px;
+          left: 12px;
+        }
+      }
+      @media (max-width: 630px) {
+        .modes {
+          order: 3;
+          width: 100%;
+        }
+        .modes button {
+          flex: 1;
+        }
+        #code,
+        #play,
+        #toggle {
+          font-size: 13px;
+          padding: 8px 11px;
+        }
+        #play {
+          min-width: 89px;
+        }
+        .backdrops .tag {
+          display: none;
+        }
+        .backdrops button,
+        .load {
+          padding: 7px;
+          font-size: 12px;
+        }
+        .backdrops {
+          gap: 4px;
+        }
+        .load {
+          margin-left: 0;
+        }
+        .track {
+          order: 3;
+          flex-basis: 100%;
+        }
+        .tag {
+          letter-spacing: 1px;
+        }
+        #knobs label {
+          font-size: 13px;
+        }
+        #knobs {
+          gap: 0 17px;
+        }
+        output {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><span class="logo"></span>K Liquid Glass</div>
+      <nav class="modes" id="modes" aria-label="Material application">
+        <button aria-pressed="true">Recorder</button><button aria-pressed="false">Lens</button
+        ><button aria-pressed="false">Panel</button>
+      </nav>
+      <button id="code">&lt;/&gt; &nbsp; Get code</button>
+    </header>
+    <main>
+      <section>
+        <div
+          id="stage"
+          role="button"
+          tabindex="0"
+          aria-label="Toggle surface or drag its edge"
+          aria-describedby="message"
+        >
+          <canvas width="1080" height="810" id="source"></canvas
+          ><canvas width="1080" height="810" id="surface"></canvas>
+          <div id="fallback" hidden></div>
+          <canvas width="1440" height="1080" id="ink"></canvas>
+          <div id="status">Material preview</div>
+          <div id="message">Drag an edge or tap to collapse</div>
+        </div>
+        <div class="toolbar">
+          <button id="play">▶ &nbsp; Motion</button>
+          <div class="track">
+            <input
+              id="frame"
+              aria-label="Preview frame"
+              type="range"
+              value="90"
+              min="0"
+              max="239"
+              step="1"
+            /><output id="time">090 / 239</output>
+          </div>
+          <button id="toggle">Collapse</button>
+        </div>
+        <div class="backdrops">
+          <span class="tag">Backdrop</span>
+          <div id="choices">
+            <button aria-pressed="true">
+              <i class="swatch" style="background: linear-gradient(130deg, #efbed6, #325493)"></i>Velvet
+            </button>
+            <button aria-pressed="false">
+              <i class="swatch" style="background: linear-gradient(130deg, #fab68a, #335f7c)"></i>Dusk
+            </button>
+            <button aria-pressed="false">
+              <i class="swatch" style="background: linear-gradient(130deg, #a7fddd, #102453)"></i>Grid
+            </button>
+          </div>
+          <label class="load"
+            >+ Image<input
+              id="file"
+              aria-label="Load a local background"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+          /></label>
+        </div>
+      </section>
+      <aside>
+        <div class="top"><span class="tag">Glass material</span><button id="reset">Reset ↺</button></div>
+        <h1 id="title">Nested glass</h1>
+        <p id="subtitle">The inner button bends the surface below it. The icon and timer stay sharp.</p>
+        <div id="skins" class="skins" aria-label="Material presets">
+          <button aria-pressed="true">Crystal</button><button aria-pressed="false">Frost</button
+          ><button aria-pressed="false">Smoke</button>
+        </div>
+        <div id="knobs"></div>
+        <div class="switches">
+          <label>Glass surface<input id="base" type="checkbox" checked /></label>
+          <label>Inner lens<input id="inner" type="checkbox" checked /></label>
+          <label>Icons &amp; type<input id="glyph" type="checkbox" checked /></label>
+          <label>Simulated glow<input id="glow" type="checkbox" checked /></label>
+        </div>
+      </aside>
+    </main>
+    <footer>
+      <span id="notice">WebGL 2 · Local preview</span
+      ><span>Simulated input · No microphone access &nbsp; / &nbsp; 60 fps timeline</span>
+    </footer>
+    <dialog id="dialog">
+      <div class="bar">
+        <h2>Use this material</h2>
+        <button id="close" aria-label="Close code panel">✕</button>
+      </div>
+      <p>
+        Pass a loaded image or canvas as <code>source</code>. Use the current pose or drive the values with your
+        own timeline.
+      </p>
+      <pre id="snippet" tabindex="0"></pre>
+      <div class="bar"><button id="copy">Copy JavaScript</button><span class="tag">Local ES module</span></div>
+    </dialog>
+    <script type="module">
+      /*APP*/
+    </script>
+  </body>
+</html>

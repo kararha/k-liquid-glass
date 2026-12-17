@@ -1,10 +1,21 @@
 {
   "name": "k-liquid-glass",
-  "version": "0.1.0-alpha.0",
+  "version": "0.2.0-alpha.0",
   "private": true,
   "type": "module",
   "description": "A glass material for interactive surfaces and frame-driven motion.",
-  "exports": {".": "./src/index.js", "./motion": "./src/motion.js"},
-  "scripts": {"test":"node --test test/*.test.js", "demo":"node demo/build.js"},
-  "files":["src","README.md"]
+  "exports": {
+    ".": "./src/index.js",
+    "./motion": "./src/motion.js",
+    "./recorder": "./src/recorder.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "demo": "node demo/build.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "GUIDE.ar.md"
+  ]
 }
