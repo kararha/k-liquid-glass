@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>K Liquid Glass · Material study</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;background:#101113;color:#f4f4ee;font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--gray:#a9aaac;--line:#313338;--hot:#bcf4df}body{margin:0}
+header,main,footer{width:min(1310px,92vw);margin:auto}header,footer,.row,nav,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:89px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:14px;font-weight:620;letter-spacing:-.65px;font-size:21px}.symbol{border:1px solid #fff8;background:linear-gradient(144deg,#2a4040,#111922 47%,#537378 91%);border-radius:65% 35% 65% 35%;height:33px;width:33px;position:relative;box-shadow:inset 1px 2px 3px #ffffffb0}.symbol:after{content:"";position:absolute;inset:5px;border-radius:inherit;border:1px solid #ffffffa0}
+code,.tag{font:11px ui-monospace,monospace;color:var(--gray);letter-spacing:.09em;text-transform:uppercase}
+button,label,input{font:inherit}button,.upload{border:1px solid var(--line);background:#202226;border-radius:8px;cursor:pointer;color:#edeef0;padding:9px 15px;line-height:1.2;font-weight:540;font-size:14px}
+button:hover,.upload:hover{border-color:#85858c}button:focus-visible,.upload:focus-within,input:focus-visible{outline:2px solid var(--hot);outline-offset:4px}nav{background:#191b1e;border:1px solid var(--line);padding:4px;gap:4px;border-radius:11px}
+nav button{background:none;border-color:transparent;color:#b8babe;padding:8px 21px}nav [aria-pressed=true]{background:#e9eceb;color:#111214}
+main{padding:34px 0 25px;display:grid;grid-template-columns:minmax(0,1fr) 276px;align-items:start;gap:32px}
+#stage{position:relative;aspect-ratio:1.435;isolation:isolate;overflow:hidden;cursor:grab;background:#191c24;border-radius:18px;touch-action:none;user-select:none}
+#stage:active{cursor:grabbing}#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.label,.tip{position:absolute;z-index:1;left:25px;color:#fff;pointer-events:none;text-shadow:0 1px 8px #14121780}
+.label{top:23px;letter-spacing:.12em;font-size:11px;font-family:ui-monospace,monospace}
+.tip{bottom:23px;font-size:14px;line-height:1.45}.tip b{display:block;font-size:23px;font-weight:500;letter-spacing:-.65px}
+#basic{position:absolute;transform:translate(-50%,-50%);border:1px solid #fff9;background:#fff2;box-shadow:inset 2px 2px 5px #fff6,0 15px 25px #0003;pointer-events:none}
+aside{padding:3px 1px}h1{font-size:31px;line-height:1.15;font-weight:520;letter-spacing:-1.25px;margin:12px 0}
+p{font-size:14px;color:#b7b7b9;line-height:1.55;margin:0 0 20px}.line{padding:19px 0;border-top:1px solid var(--line)}.row{margin-bottom:13px}
+#forms{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#forms button{padding:13px 3px;font-size:12px;background:transparent;display:grid;place-items:center;gap:10px}
+#forms button[aria-pressed=true]{border-color:#bcf4dfb3;color:var(--hot);background:#bcf4df0e}
+i{height:17px;width:34px;display:block;border:1.6px solid currentColor;border-radius:17px}
+i.dot{width:17px}i.panel{width:23px;border-radius:4px}
+#properties label{display:block;margin-bottom:17px}#properties label:last-child{margin:0}
+#properties .row{margin-bottom:1px;font-weight:500;font-size:14px}
+output{font:13px ui-monospace,monospace;color:#b9bbbd}
+input[type=range]{display:block;width:100%;height:17px;margin:4px 0 0;cursor:ew-resize;accent-color:var(--hot)}
+#reset{padding:0;border:0;background:none;font-weight:400;color:#c0c0c0;font-size:13px}
+.tools{padding:15px 0;flex-wrap:wrap}.tools>div{display:flex;align-items:center;gap:7px}
+.tools button[aria-pressed=true]{color:var(--hot);background:#202f2c;border-color:#698c7e}.upload{position:relative}.upload input{position:absolute;opacity:0;width:1px;height:1px}
+#motionbar{padding:12px 0}.framebar{display:grid;grid-template-columns:82px 1fr 91px;gap:14px;align-items:center}
+#play{color:#11251e;background:var(--hot)}#counter{text-align:right}
+footer{border-top:1px solid var(--line);color:#999ba1;padding:19px 0;font-size:13px;flex-wrap:wrap}#notice{color:var(--hot)}[hidden]{display:none!important}
+@media(max-width:920px){main{grid-template-columns:1fr;gap:4px;padding-top:20px}aside{border-top:1px solid var(--line);padding-top:18px}header{height:76px}.tip{bottom:14px;left:15px;font-size:12px}.tip b{font-size:18px}.label{top:16px;left:15px;font-size:10px}.logo{font-size:17px;gap:8px}.symbol{height:23px;width:23px}nav button{padding:7px 10px;font-size:13px}.tools button,.upload{padding:8px;font-size:12px}#properties{display:grid;grid-template-columns:1fr 1fr;gap:0 23px}h1{font-size:25px}}
+</style></head>
+<body>
+<header><div class="logo"><span class="symbol"></span>K Liquid Glass</div><nav aria-label="Control source"><button id="web" aria-pressed="true">Web</button><button id="motion" aria-pressed="false">Motion</button></nav></header>
+<main>
+<section>
+<div id="stage">
+<canvas id="back"></canvas><canvas id="glass" aria-label="Refracting glass material"></canvas><div id="basic" hidden></div>
+<div class="label" id="label">01 &nbsp; / &nbsp; AFTERGLOW</div>
+<div class="tip"><b id="shape">Capsule</b><span id="tip">Drag the edge to stretch the glass.</span></div>
+</div>
+<div id="motionbar" hidden><div class="framebar"><button id="play">Play</button><input id="frame" type="range" min="0" max="239" step="1" value="0" aria-label="Motion frame"><output id="counter">000 / 239</output></div></div>
+<div class="tools"><div id="backgrounds"><button aria-pressed="true">Afterglow</button><button aria-pressed="false">Blueprint</button></div><label class="upload">Open image<input id="upload" type="file" accept="image/png,image/jpeg,image/webp"></label></div>
+</section>
+<aside>
+<div class="row"><span class="tag">Material lab · 01</span><button id="reset">Reset ↺</button></div>
+<h1>Liquid surface</h1>
+<p id="info">Move the light with your pointer. Switch shapes to see the edges settle.</p>
+<div class="line" id="shapeRow"><div class="row">Shape</div><div id="forms"><button aria-pressed="false"><i class="dot"></i>Orb</button><button aria-pressed="true"><i></i>Capsule</button><button aria-pressed="false"><i class="panel"></i>Panel</button></div></div>
+<div class="line" id="properties"></div>
+</aside></main>
+<footer><span id="notice">WebGL 2 · Local texture</span><span>Experimental build &nbsp; / &nbsp; 0.1</span></footer>
+<script type="module">
+/*APP*/
+</script></body></html>

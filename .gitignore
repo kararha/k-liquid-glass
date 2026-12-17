@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+dist/
+captures/
+*.mov
+*.mp4
+*.wav
+*.mp3
+.env*
