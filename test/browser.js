@@ -18,6 +18,17 @@ try {
   draw();
   assert(one !== pixels(), 'pointer');
   select(1);
+  $('play').click();
+  cancelAnimationFrame(update);
+  step(start - 2);
+  assert(frame === 0 && playing, 'queued frame before Play');
+  cancelAnimationFrame(update);
+  step(start + 500);
+  assert(frame === 30, 'lab playback advances');
+  $('play').click();
+  cancelAnimationFrame(update);
+  update = 0;
+  assert(!playing, 'lab playback pauses');
   const seek = (k) => {
     $('frame').value = k;
     $('frame').dispatchEvent(new Event('input'));

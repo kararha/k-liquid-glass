@@ -96,12 +96,13 @@ function refresh(mode, image) {
 }
 function step(t) {
   update = 0;
-  const dt = Math.min(0.05, (t - prev) * 0.001 || 0.016);
+  const dt = Math.max(0, Math.min(0.05, (t - prev) * 0.001 || 0.016));
   prev = t;
   let active = false;
   if (mode) {
     if (playing) {
-      frame = Math.min(239, Math.floor((t - start) * 0.06));
+      // A queued frame can have a timestamp just before the Play event.
+      frame = Math.max(frame, Math.min(239, Math.floor((t - start) * 0.06)));
       if (frame >= 239) pause();
       else active = true;
     }

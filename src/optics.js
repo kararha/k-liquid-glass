@@ -8,11 +8,25 @@ export const fragment = `#version 300 es
 precision highp float;
 out vec4 outColor;
 uniform sampler2D scene;
+uniform sampler2D environment;
+uniform vec4 lighting,wave;
+uniform float inkContrast;
 uniform vec2 resolution;
-uniform vec4 box,optic,surface,touch,shape,finish,light;
+uniform vec4 box,optic,surface,touch,shape,finish,volume;
+uniform vec3 light;
+uniform vec2 velocity;
 uniform bool offscreen;
 float sq(float x){return x*x;}
+vec2 direction(vec2 p){return p/max(.0001,length(p));}
 vec2 turn(vec2 p,float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c)*p;}
+// Finite wave packet. Its front travels in radius units and fades to zero
+// at one second. Time is an explicit input, so skipping frames is safe.
+float ripple(vec2 p,float rad){
+ if(wave.w<=0. || wave.z<=0. || wave.z>=1.) return 0.;
+ float phase=length(p-wave.xy)/rad-6.4*wave.z;
+ float energy=smoothstep(0.,.055,wave.z)*sq(1.-wave.z);
+ return wave.w*energy*exp(-sq(phase*1.3))*cos(phase*7.6);
+}
 vec2 local(vec2 p,float rad,vec2 h){
  vec2 delta=(p-touch.xy)/rad;
  vec2 v=turn(p-box.xy-touch.zw*rad*.54*exp(-dot(delta,delta)*.91),-shape.x);
@@ -23,7 +37,18 @@ vec2 local(vec2 p,float rad,vec2 h){
 }
 float field(vec2 p,vec2 h,float r,float rad){
  vec2 q=abs(local(p,rad,h))-h+r;
- return length(max(q,vec2(0.)))+min(0.,max(q.x,q.y))-r;
+ return length(max(q,vec2(0.)))+min(0.,max(q.x,q.y))-r-rad*.057*ripple(p,rad);
+}
+// Return the ray's displacement in radii for a given position on the cap.
+vec2 transmitted(float s,float power,vec2 n,vec2 flow,out vec3 normal){
+ float cap=pow(max(.00001,1.-pow(s,power)),1./power);
+ vec2 slope=vec2(pow(s,power-1.),pow(cap,power-1.));
+ normal=normalize(vec3(n*slope.x-flow*.18*slope.y,slope.y));
+ vec3 ray=refract(vec3(0.,0.,-1.),normal,1./volume.y);
+ float strain=clamp(dot(flow,n),-1.,1.)*s;
+ float path=volume.x*(.56+.44*cap)*mix(1.8,3.78,finish.y)*(1.-.22*strain);
+ float shoulder=.24+1.22*s*s*s-.62*sin(3.14159265*s);
+ return ray.xy/max(.18,-ray.z)*path*optic.x*mix(1.,shoulder,finish.y);
 }
 vec3 readAt(vec2 pt,float lod){
  // Mirror off-canvas samples to avoid smearing a single edge texel.
@@ -36,82 +61,148 @@ void main(){
  float rad=max(1.,min(h.x,h.y)), radius=max(.01,rad*surface.x);
  float d=field(pix,h,radius,rad);
  vec3 original=readAt(pix,0.);
- float ds=field(pix-vec2(0.,rad*.077),h,radius,rad);
- vec3 base=original*(1.-.245*exp(-max(ds,0.)/(rad*.19)));
+ float thick=volume.x, ior=volume.y, mirror=volume.z, response=volume.w;
+ vec2 motion=velocity*response;
+ float ds=field(pix-vec2(0.,rad*(.034+.047*thick)),h,radius,rad);
+ vec3 base=original*(1.-(.09+.18*thick)*exp(-max(ds,0.)/(rad*(.11+.085*thick))));
  vec2 z=local(pix,rad,h)/h;
  float pulse=surface.z;
- float spreadScale=mix(1.95,.66,light.z);
- float widthScale=.55+.45*spreadScale;
- vec2 u=(z-vec2(-.016,1.01))*vec2(widthScale,spreadScale);
- vec3 fire=mix(vec3(1.,.44,.02),vec3(.97,.065,.54),smoothstep(-.53,-.135,u.x));
- fire=mix(fire,vec3(.035,.67,1.),smoothstep(-.065,.51,u.x));
- float haze=exp(-sq(u.x*1.88)-sq(u.y*1.49));
- base+=fire*finish.z*pulse*haze*.64;
+ vec2 u=(z-vec2(-.035,1.02))*vec2(mix(1.32,.9,light.z),mix(1.93,.62,light.z));
+ vec3 fire=mix(vec3(1.,.52,.055),vec3(1.,.13,.54),smoothstep(-.34,.01,u.x));
+ fire=mix(fire,vec3(.025,.71,1.),smoothstep(-.08,.48,u.x));
+ float haze=exp(-sq(u.x*1.93)-sq(u.y*1.48));
+ base+=fire*finish.z*pulse*haze*.72;
  if(d>1.15){outColor=vec4(mix(original,base,shape.w),1.);return;}
+
+ // Differentiate the deformed outline in screen space, including shear and pull.
  vec2 dx=vec2(.75,0.);
- vec2 n=normalize(vec2(
-   field(pix+dx,h,radius,rad)-field(pix-dx,h,radius,rad),
-   field(pix+dx.yx,h,radius,rad)-field(pix-dx.yx,h,radius,rad))+vec2(.00001));
- float border=max(-d,0.),e=clamp(border/rad,0.,1.);
- float depth=optic.x;
- float b=surface.w;
- float profile=.79*exp(-e*mix(19.,5.8,b))+.21*pow(1.-e,3.);
- float edgeProfile=sin(3.14159*pow(1.-e,mix(9.,2.8,b)));
- // A bevel bends back on itself at grazing angles. Limit the footprint
- // close to the boundary to keep the bevel visible over fine patterns.
- float bend=mix(-profile*1.04, .39*edgeProfile-.91*profile,finish.y);
- vec2 pos=mix(pix,box.xy,optic.w*.50)+n*rad*depth*bend;
- float falloff=exp(-e*5.5), fresnel=exp(-e*25.);
- float blur=log2(1.+rad*optic.y*.168*(1.-fresnel*.68)+edgeProfile*depth*.52);
- float spread=optic.z*rad*.096*(.93*profile+.33*edgeProfile);
- // Blend extra half-texel samples to avoid stair steps from coarse mip levels.
- vec3 glass=vec3(readAt(pos+n*spread,blur).r,readAt(pos,blur).g,readAt(pos-n*spread,blur).b);
- if(blur>1.4) {
-   float stepPx=exp2(blur)*.6;
-   vec2 t=vec2(stepPx,.33*stepPx);
-   vec3 filtered=(readAt(pos+t,blur)+readAt(pos-t,blur)+readAt(pos+vec2(t.y,-t.x),blur)+readAt(pos-vec2(t.y,-t.x),blur))*.25;
-   glass=mix(glass,filtered,.6*smoothstep(1.4,3.,blur)*(1.-profile));
+ // Round the normal field a little on sharp panels without changing coverage.
+ float nr=max(radius,rad*.34);
+ vec2 n=direction(vec2(field(pix+dx,h,nr,rad)-field(pix-dx,h,nr,rad),
+                 field(pix+dx.yx,h,nr,rad)-field(pix-dx.yx,h,nr,rad)));
+ float border=max(-d,0.), e=clamp(border/rad,0.,1.);
+ float depth=optic.x, frost=optic.y, silver=surface.y, deep=finish.x;
+ vec2 stretch=(pix-touch.xy)/rad;
+ float load=exp(-dot(stretch,stretch)*.94);
+ vec2 flow=motion+touch.zw*load*response*.68;
+ float swell=ripple(pix,rad);
+ flow+=direction(pix-wave.xy)*swell*.86;
+
+ // Superellipse cross-section. The cap meets the flat face with zero slope.
+ // Fade before the SDF's inside corners where the normal is ambiguous.
+ float power=mix(6.4,2.05,surface.w);
+ float span=mix(.46,1.,finish.y)*max(.34,surface.x);
+ float s=max(0.,1.-e/span);
+ vec3 normal;
+ vec2 travel=transmitted(s,power,n,flow,normal);
+ float strain=clamp(dot(flow,n),-1.,1.)*s;
+ vec2 offset=rad*travel;
+ vec2 pos=mix(pix,box.xy,optic.w*.50)+offset;
+ // Estimate the spacing of adjacent rays across the bevel. Concentrate
+ // illumination only where they converge, with a bounded peak at a fold.
+ float focus=0.;
+ if(lighting.z>0. && s>0. && depth*thick>0. && ior>1.){
+   float stepS=min(s,max(.017,.95/(span*rad)));
+   vec3 unused;
+   vec2 adj=transmitted(s-stepS,power,n,flow,unused);
+   float spacing=abs(1.+dot(travel-adj,n)/max(stepS*span,.00001));
+   focus=(1.-smoothstep(.08,.93,spacing))*smoothstep(0.,.1,s);
+ }
+
+ // Sample the transmitted ray with a narrow spectrum and softer interior.
+ float grazing=clamp(1.-normal.z,0.,1.);
+ float rough=rad*frost*mix(.116,.025,grazing);
+ float blur=log2(1.+rough+length(offset)*.011+grazing*grazing*depth*thick*2.);
+ vec2 spread=-offset*optic.z*(.041+.043*grazing);
+ vec3 glass=vec3(readAt(pos+spread,blur).r,readAt(pos,blur).g,readAt(pos-spread,blur).b);
+ if(blur>1.4){
+   vec2 t=exp2(blur)*vec2(.49,.22), b=vec2(t.y,-t.x);
+   float fine=blur-.68;
+   vec3 filtered=(readAt(pos+t,fine)+readAt(pos-t,fine)+readAt(pos+b,fine)+readAt(pos-b,fine))*.25;
+   glass=mix(glass,filtered,.68*smoothstep(1.4,2.4,blur)*(1.-grazing));
  }
  float luminance=dot(glass,vec3(.213,.715,.072));
- glass=mix(vec3(luminance),glass,1.09);
- glass=mix(glass,vec3(.80,.87,1.),.025+.12*optic.y);
- vec2 lamp=mix(normalize(touch.xy-box.xy+vec2(.01)),vec2(cos(light.x),sin(light.x)),light.y);
- float a=dot(n,lamp);
- float gleam=pow(max(a,0.),3.1)+.78*pow(max(-a,0.),6.);
- float hot=exp(-length((pix-touch.xy)/rad)*2.9);
- float rim=exp(-sq((border-max(.64,rad*.011))/max(.83,rad*.012)));
- float secondary=exp(-abs(e-.038)*94.);
- float deep=finish.x;
- float side=clamp(dot(z,lamp)*.61+.49,0.,1.);
- glass=mix(glass,vec3(.06,.093,.182),deep*(.97-.26*side));
- glass+=deep*(pow(side,3.)*.58+.008)*vec3(.96,.98,1.);
- glass*=1.-.19*exp(-abs(e-.068)*23.)-.18*fresnel;
- float silver=surface.y;
- float outer=exp(-abs(e-.024)*48.);
- float softRing=exp(-abs(e-.08)*17.);
- float shoulder=pow(max(0.,1.-abs(a)),3.);
- glass*=1.-silver*(outer*(.4+.4*shoulder)+.26*softRing*shoulder);
- glass+=silver*vec3(.62,.72,.99)*(.045*falloff+.18*fresnel)*(.36+gleam);
- glass+=silver*vec3(.64,.77,1.)*(optic.z*.14*secondary+deep*.32*exp(-abs(e-.06)*16.));
- float spec=surface.y*((.08+.96*gleam)*rim+(.014+.19*gleam)*fresnel+
-        .23*pow(max(0.,a),4.)*profile+hot*(.026+profile*.21));
- glass+=vec3(.96,.99,1.)*spec;
- float stroke=exp(-sq((e-.149)/.045))*pow(max(0.,-a),17.);
- glass+=silver*(.17*stroke+.12*secondary*gleam)*vec3(.76,.88,1.);
- glass+=silver*hot*exp(-abs(e-.26)*27.)*.34;
- float tension=length(touch.zw);
- vec2 stretch=(pix-touch.xy)/rad;
- float streak=exp(-sq((stretch.x-.46)*2.15)-sq((e-.155)*26.));
- glass+=streak*tension*silver*.53*vec3(.74,.89,1.);
- vec2 jewel=turn((pix-box.xy)/rad,-light.x)-vec2(-.723,.18);
- glass+=finish.w*(.77*exp(-sq(jewel.x*45.)-sq(jewel.y*17.))+.21*exp(-dot(jewel,jewel)*74.));
- vec2 sineGlow=(z-vec2(-.006,1.02))*vec2(widthScale,spreadScale);
- float emission=exp(-sq(sineGlow.x*1.53)-sq(sineGlow.y*1.38));
- float glowStrength=clamp(pulse*emission*1.2,0.,1.);
- glass=mix(glass,fire+.16*glass,.86*glowStrength);
- glass+=glowStrength*vec3(.26,.239,.32);
- glass+=pulse*sq(emission)*vec3(.07,.08,.12);
- glass+=deep*vec3(.12,.15,.24)*pow(max(-a,0.),5.)*falloff*silver;
+ glass=mix(vec3(luminance),glass,1.07);
+ glass=mix(glass,vec3(.8,.87,1.),.014+.10*frost);
+ glass=mix(glass,vec3(.067,.082,.149),deep*(.87+.12*thick));
+
+ // The local low-frequency exposure comes only from the transmitted scene.
+ // It stays independent of the brightness of the optional lighting texture.
+ vec3 nearby=readAt(pix,log2(1.+rad*.42));
+ float ambient=dot(nearby,vec3(.213,.715,.072));
+ float bright=lighting.w*smoothstep(.36,.91,ambient);
+ float shade=lighting.w*(1.-smoothstep(.09,.43,ambient));
+ glass*=1.-bright*(.055+.25*deep);
+ vec3 bounced=reflect(vec3(0.,0.,-1.),normal);
+ vec2 envUV=pix+rad*(bounced.xy*(.6+thick)+.27*flow);
+ vec3 env=readAt(envUV,log2(1.+rad*(.04+frost*.13)));
+ if(lighting.x>0. && mirror>0.){
+   vec2 pano=vec2(.5+(atan(bounced.x,bounced.z+.000001)+lighting.y)/6.2831853,
+                  .5+asin(clamp(bounced.y,-1.,1.))/3.14159265);
+   float mapWidth=float(textureSize(environment,0).x);
+   vec3 studio=textureLod(environment,pano,log2(1.+mapWidth*(.002+frost*.012))).rgb;
+   env=mix(env,studio,lighting.x);
+ }
+ float f0=sq((ior-1.)/(ior+1.));
+ float fresnel=f0+(1.-f0)*pow(grazing,5.);
+ float band=exp(-e*mix(42.,16.,thick));
+ glass=mix(glass,env,mirror*min(.94,fresnel+.46*grazing+.20*band));
+
+ // A long key light rolls around the cap. The far rim catches the fill.
+ vec2 toLight=touch.xy-box.xy;
+ vec2 lamp=mix(direction(toLight),vec2(cos(light.x),sin(light.x)),light.y);
+ lamp=direction(lamp+.42*flow);
+ vec2 face=turn(z,shape.x);
+ vec2 edge=direction(n+face*.47);
+ float a=clamp(dot(edge,lamp),-1.,1.);
+ float key=pow(max(0.,a),3.), fill=pow(max(0.,-a),5.);
+ float side=clamp(dot(face,lamp)*.58+.45,0.,1.);
+ float canopy=smoothstep(.44,1.20,side)*(.77+.23*thick);
+ float rim=exp(-sq((border-max(.72,rad*.015))/max(.78,rad*(.011+.005*deep))));
+ float inside=exp(-sq((e-.037-.035*thick)/(.009+.019*thick)));
+ float bevel=exp(-e*8.);
+ float line=exp(-abs(e-.039)*58.);
+ float hot=exp(-length(stretch)*2.9);
+ vec3 ice=vec3(.72,.84,1.);
+ glass*=max(.1,1.-(.31+.53*thick+.16*bright)*band-.44*line*(1.-key));
+ glass*=1.-.44*deep*mirror*exp(-sq((e-.046)/.023));
+ glass+=silver*deep*(.78*canopy*vec3(1.,.975,.95)+.16*fill*bevel*ice);
+ vec3 specular=silver*vec3(.96,.99,1.)*((.32+.22*deep+.45*key+1.14*fill)*rim+
+       (.016+.11*key+.035*fill)*band+.22*key*bevel+hot*(.012+.16*grazing));
+ specular+=silver*ice*(.16*inside*(.18+fill+.45*key)+.065*line*key+.025*bevel);
+ // A second, slightly dispersed internal reflection gives the rim a bright
+ // partner and a dark gap. Its separation scales with the path through glass.
+ float distanceToLip=border-rad*(.025+.052*thick)*(1.-strain*.3);
+ float fringe=rad*optic.z*.032;
+ vec3 caustic=(vec3(distanceToLip)+vec3(fringe,.0,-fringe))/max(.83,rad*.012);
+ specular+=exp(-caustic*caustic)*mirror*silver*(.19+.32*key+.43*fill)*ice*thick;
+ // Limit the concentrated bands on long flat edges. Curved ends focus
+ // along both axes, while straight runs behave like cylindrical lenses.
+ vec2 corner=abs(z*h)-h+radius;
+ float curved=smoothstep(-.24,.36,min(corner.x,corner.y)/rad);
+ vec3 lit=mix(ice,env,.52);
+ specular+=focus*lighting.z*thick*(.08+.92*curved)*(.1+.27*key+.21*fill)*lit;
+ specular+=mirror*env*(rim*.36+inside*.12+bevel*.09);
+ // Local stress catches a short streak just inside a pulled boundary.
+ float tension=min(1.,length(touch.zw))*response;
+ float arc=dot(stretch,vec2(-n.y,n.x))-.88;
+ float streak=exp(-sq(arc*1.97)-sq((e-.28-flow.y*.03-.08*arc)*32.));
+ specular+=streak*tension*silver*1.5*ice*sqrt(load);
+ specular+=max(0.,swell)*silver*ice*(.13+.44*bevel);
+ specular*=1.+.28*shade-.34*bright;
+ vec2 jewel=vec2(dot(face,lamp),dot(face,vec2(-lamp.y,lamp.x)))-vec2(-.65,.19);
+ glass+=finish.w*(.74*exp(-sq(jewel.x*47.)-sq(jewel.y*31.))+.18*exp(-dot(jewel,jewel)*94.));
+
+ // Soft emission sits behind the front reflection and stays off the ink layer.
+ float emission=exp(-sq((u.x+.065)*1.3)-sq(u.y*1.25));
+ float glow=clamp(pulse*emission*1.96,0.,1.)*(1.-.6*band);
+ vec3 lightColor=mix(fire,vec3(1.,.89,.93),.51*sq(emission));
+ glass=mix(glass,lightColor+.19*glass,.91*glow)+glow*vec3(.13,.14,.19);
+ // Optional local contrast for light text. Reduce the bright transmitted
+ // background, leaving the specular rim and the separate ink layer alone.
+ float limit=lighting.w*inkContrast*smoothstep(.53,.84,ambient)*smoothstep(.04,.3,e);
+ glass*=1.-vec3(.645,.605,.535)*limit;
+ glass+=specular;
  vec3 finalColor=mix(base,glass,1.-smoothstep(-.87,.87,d));
  outColor=vec4(mix(original,finalColor,shape.w),1.);
 }`;

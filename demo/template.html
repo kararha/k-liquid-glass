@@ -55,6 +55,13 @@ footer{border-top:1px solid var(--line);color:#999ba1;padding:19px 0;font-size:1
 <div class="line" id="properties"></div>
 </aside></main>
 <footer><span id="notice">WebGL 2 · Local texture</span><span>Experimental build &nbsp; / &nbsp; 0.1</span></footer>
-<script type="module">
-/*APP*/
-</script></body></html>
+<!-- demo-entry -->
+<template id="build-help">
+  <main><section role="alert"><h1>Open K Liquid Glass Lab</h1>
+    <p>Run <code>npm run demo</code> in the project folder, then reload this page or open
+      <a href="../dist/Lab.html">dist/Lab.html</a>.</p>
+  </section></main>
+</template>
+<script src="../dist/Lab.js" onerror="document.body.replaceChildren(document.getElementById('build-help').content)"></script>
+<!-- end-demo-entry -->
+</body></html>

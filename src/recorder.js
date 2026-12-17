@@ -1,7 +1,7 @@
 // Drawing primitives for an externally driven, two-layer recorder.
 // Units use the caller's viewport. The microphone never opens from this module.
 import { createGlass } from './index.js';
-function capsule(x) {
+export function capsule(x) {
   return Math.min(1, Math.max(0, x));
 }
 export function recorderGeometry(width, height, p) {
@@ -21,7 +21,18 @@ export function recorderGeometry(width, height, p) {
     ay = p.buttonScaleY ?? 1;
   const q = p.lightAngle ?? -2.7,
     level = capsule(p.level ?? 0);
+  const motion = {
+    velocityX: p.velocityX ?? 0,
+    velocityY: p.velocityY ?? 0,
+    response: p.response ?? 0.78,
+    wave: p.wave ?? 0,
+    waveX: p.waveX ?? 0.5,
+    waveY: p.waveY ?? 0.5,
+    waveAge: p.waveAge ?? 0,
+  };
+  const tension = capsule(Math.hypot(p.pull?.[2] ?? 0, p.pull?.[3] ?? 0));
   const shell = {
+    ...motion,
     x: p.x / width,
     y: p.y / height,
     width: p.w / width,
@@ -37,17 +48,22 @@ export function recorderGeometry(width, height, p) {
     depth: 0.91,
     convexity: 0.81,
     bevel: 0.7,
-    frost: 0.42,
+    thickness: 0.78,
+    reflection: 0.76,
+    frost: 0.27,
     shine: 0.86,
     dispersion: 0.55,
     zoom: 0.16,
     lightMix: 1,
     lightAngle: q,
     spill: 1,
+    glowSpread: 0.83,
+    inkContrast: 1,
     pulse: level,
     ...p.shell,
   };
   const lens = {
+    ...motion,
     x: stop[0] / width,
     y: stop[1] / height,
     width: (p.h * 0.654 * ax) / width,
@@ -62,10 +78,13 @@ export function recorderGeometry(width, height, p) {
     depth: 0.54,
     bevel: 0.39,
     convexity: 0.085,
-    frost: 0.65,
+    frost: 0.76,
     dispersion: 0.46,
     shine: 0.84,
-    darken: 0.89,
+    thickness: 0.52,
+    reflection: 0.84,
+    // Lifting the shell exposes more of its transmitted colour in the button.
+    darken: 0.51 + 0.32 * capsule(p.active ?? 1) - 0.42 * tension * capsule(motion.response),
     zoom: 0.28,
     ...p.lens,
   };
@@ -148,9 +167,10 @@ export function recorderInk(ctx, geo, p) {
 // A transparent ink canvas keeps glyphs outside both refraction passes.
 export function createRecorderSurface(canvas, ink, width = 720, height = 540) {
   const glass = createGlass(canvas),
-    ctx = ink.getContext('2d');
+    ctx = ink.getContext('2d', { willReadFrequently: true });
   return {
     setSource: glass.setSource,
+    setEnvironment: glass.setEnvironment,
     draw(p) {
       const geo = recorderGeometry(width, height, p);
       if (p.nested === false) glass.draw(geo.layers[0]);

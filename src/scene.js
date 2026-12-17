@@ -1,5 +1,5 @@
 // Draw a repeatable backdrop. All imagery in this study is procedural.
-function paint(canvas, mode, image) {
+export function paint(canvas, mode, image) {
   const w = canvas.width,
     h = canvas.height,
     ctx = canvas.getContext('2d');

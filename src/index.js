@@ -2,6 +2,7 @@ import { vertex, fragment } from './optics.js';
 import { material } from './material.js';
 export { material, defaults } from './material.js';
 export { spring, sampleFrame } from './motion.js';
+export { studioEnvironment } from './environment.js';
 
 export function createGlass(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
@@ -21,17 +22,63 @@ export function createGlass(canvas) {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   const uniform = (name) => gl.getUniformLocation(program, name);
-  const u = ['resolution', 'box', 'optic', 'surface', 'touch', 'shape', 'finish', 'light', 'offscreen'].map(
-    uniform,
+  const u = Object.fromEntries(
+    [
+      'resolution',
+      'box',
+      'optic',
+      'surface',
+      'touch',
+      'shape',
+      'finish',
+      'light',
+      'volume',
+      'velocity',
+      'lighting',
+      'wave',
+      'inkContrast',
+      'offscreen',
+    ].map((key) => [key, uniform(key)]),
   );
   const tex = gl.createTexture();
   gl.useProgram(program);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  for (const dim of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, dim, gl.CLAMP_TO_EDGE);
+  for (const dim of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+    gl.texParameteri(gl.TEXTURE_2D, dim, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.uniform1i(uniform('scene'), 0);
+  // Keep a second texture unit for lighting. With no environment, both
+  // samplers read unit 0 and the shader uses its scene reflection only.
+  const environment = uniform('environment');
+  let panorama = null;
+  function setEnvironment(source) {
+    if (disposed) throw Error('Renderer disposed');
+    if (source === null) {
+      if (panorama) gl.deleteTexture(panorama);
+      panorama = null;
+      return;
+    }
+    const map = panorama || gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1);
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, map);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      if (gl.getError() !== gl.NO_ERROR) throw Error('Failed to upload the environment');
+      panorama = map;
+    } catch (err) {
+      gl.deleteTexture(map);
+      panorama = null;
+      throw err;
+    } finally {
+      gl.activeTexture(gl.TEXTURE0);
+    }
+  }
   let ready = false,
     disposed = false;
   // Reuse two colour buffers. The source stays untouched so a seek always
@@ -66,21 +113,32 @@ export function createGlass(canvas) {
       h = gl.drawingBufferHeight;
     const stack = layers.map(material);
     gl.useProgram(program);
+    if (panorama) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, panorama);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(environment, panorama ? 1 : 0);
     gl.viewport(0, 0, w, h);
-    gl.uniform2f(u[0], w, h);
+    gl.uniform2f(u.resolution, w, h);
     let input = tex;
     for (const [index, m] of stack.entries()) {
       const output = index < stack.length - 1 ? buffer(index % 2, w, h) : null;
       if (!output) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindTexture(gl.TEXTURE_2D, input);
-      gl.uniform4f(u[1], w * m.x, h * m.y, w * m.width, h * m.height);
-      gl.uniform4f(u[2], m.depth, m.frost, m.dispersion, m.zoom);
-      gl.uniform4f(u[3], m.round, m.shine, m.pulse, m.bevel);
-      gl.uniform4f(u[4], m.lightX * w, m.lightY * h, m.pullX, m.pullY);
-      gl.uniform4f(u[5], m.angle, m.skew, m.pinch, m.opacity);
-      gl.uniform4f(u[6], m.darken, m.convexity, m.spill, m.glint);
-      gl.uniform4f(u[7], m.lightAngle, m.lightMix, m.glowSpread, 0);
-      gl.uniform1i(u[8], output ? 1 : 0);
+      gl.uniform4f(u.box, w * m.x, h * m.y, w * m.width, h * m.height);
+      gl.uniform4f(u.optic, m.depth, m.frost, m.dispersion, m.zoom);
+      gl.uniform4f(u.surface, m.round, m.shine, m.pulse, m.bevel);
+      gl.uniform4f(u.touch, m.lightX * w, m.lightY * h, m.pullX, m.pullY);
+      gl.uniform4f(u.shape, m.angle, m.skew, m.pinch, m.opacity);
+      gl.uniform4f(u.finish, m.darken, m.convexity, m.spill, m.glint);
+      gl.uniform3f(u.light, m.lightAngle, m.lightMix, m.glowSpread);
+      gl.uniform4f(u.volume, m.thickness, m.ior, m.reflection, m.response);
+      gl.uniform2f(u.velocity, m.velocityX, m.velocityY);
+      gl.uniform4f(u.lighting, panorama ? m.envMix : 0, m.envAngle, m.caustics, m.adaptive);
+      gl.uniform4f(u.wave, m.waveX * w, m.waveY * h, m.waveAge, m.wave * m.response);
+      gl.uniform1f(u.inkContrast, m.inkContrast);
+      gl.uniform1i(u.offscreen, output ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (output) {
         input = output.color;
@@ -91,9 +149,11 @@ export function createGlass(canvas) {
     }
   }
   return {
+    setEnvironment,
     setSource(source) {
       if (disposed) throw Error('Renderer disposed');
       ready = false;
+      gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -111,6 +171,7 @@ export function createGlass(canvas) {
           gl.deleteTexture(b.color);
         }
         gl.deleteTexture(tex);
+        if (panorama) gl.deleteTexture(panorama);
         gl.deleteProgram(program);
         disposed = true;
       }

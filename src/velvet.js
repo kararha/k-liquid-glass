@@ -1,5 +1,5 @@
 // Synthetic, seeded lighting test. The scene never samples the reference clip.
-function makeSet() {
+export function makeSet() {
   const cache = new Map();
   function orb(pink, idx) {
     let key = (pink ? 'pink' : 'blue') + idx;
