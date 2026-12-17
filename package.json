@@ -3,7 +3,7 @@
   "version": "0.2.0-alpha.0",
   "private": true,
   "type": "module",
-  "description": "A glass material for interactive surfaces and frame-driven motion.",
+  "description": "An open-source WebGL2 library for liquid glass in web interfaces and motion graphics. Build interactive lenses, layered surfaces and frame-by-frame animations.",
   "exports": {
     ".": "./src/index.js",
     "./motion": "./src/motion.js",
@@ -11,11 +11,13 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "demo": "node demo/build.js"
+    "demo": "node demo/build.js",
+    "check": "npm test && npm run demo"
   },
   "files": [
     "src",
     "README.md",
     "GUIDE.ar.md"
-  ]
+  ],
+  "license": "MIT"
 }

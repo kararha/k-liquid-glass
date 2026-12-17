@@ -1,16 +1,19 @@
 # K Liquid Glass
 
-[دليل الاستخدام بالعربي](GUIDE.ar.md)
+An open-source WebGL2 library for liquid glass in web interfaces and motion graphics. Build interactive lenses, layered surfaces and frame-by-frame animations.
 
-An independent WebGL2 material for web interfaces and motion graphics. The same renderer can draw one lens or compose layers over an explicit backdrop. The recorder is a test scene. Its symbols, sample clock and simulated level stay separate from the optical model.
+**Alpha** · [دليل الاستخدام بالعربي](GUIDE.ar.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [MIT license](LICENSE)
+
+The renderer bends an image, video frame or canvas that you supply. Use the same material with pointer input on the web or drive it from a frame number in a motion project. The recorder demo shows how a nested lens can bend the background while the timer stays sharp.
+
+The API may change during development. Try the source locally with the commands below. Feedback and small, focused contributions are welcome.
 
 ## Run locally
 
-Use a recent Node.js version with ES modules and the built-in test runner. No dependency installation is needed.
+Use a recent Node.js version with npm. The library and demo have no runtime dependencies. From the project root, run the tests and build the offline examples with one command.
 
 ```sh
-npm test
-npm run demo
+npm run check
 ```
 
 Open `dist/Studio.html` for the two-layer test. Try **Recorder**, **Lens** and **Panel**. Switch to **Grid** to judge distortion, then compare a photograph or the synthetic velvet texture. Drag the edge or tap to expand. Use **Motion** to play the 240-frame test. Drag the time control to inspect a pose. **Get code** captures that pose with the current material. Apply the snippet to your own canvases and supply a loaded backdrop. The snippet excludes the demo artwork, interaction logic and animation timeline.
